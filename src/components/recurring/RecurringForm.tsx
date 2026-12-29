@@ -36,6 +36,7 @@ export function RecurringForm({ initial, onSubmit, onCancel }: RecurringFormProp
   const [startDate, setStartDate] = useState(initial?.startDate ?? todayISO());
   const [endDate, setEndDate] = useState(initial?.endDate ?? '');
   const [autoPost, setAutoPost] = useState(initial?.autoPost ?? false);
+  const [isDebt, setIsDebt] = useState(initial?.isDebt ?? false);
 
   const activeAccounts = accounts.filter((a) => !a.isArchived);
   const filteredCategories = categories.filter((c) => c.type === (kind === 'income' ? 'income' : 'expense'));
@@ -57,6 +58,7 @@ export function RecurringForm({ initial, onSubmit, onCancel }: RecurringFormProp
       startDate,
       endDate: endDate || undefined,
       autoPost,
+      isDebt: kind !== 'income' && isDebt,
     });
   }
 
@@ -147,6 +149,15 @@ export function RecurringForm({ initial, onSubmit, onCancel }: RecurringFormProp
           </div>
         </div>
       </div>
+
+      {kind !== 'income' && (
+        <div className={styles.field}>
+          <div className={styles.toggle}>
+            <input type="checkbox" checked={isDebt} onChange={(e) => setIsDebt(e.target.checked)} id="isDebt" />
+            <label htmlFor="isDebt">This pays a debt (suggest it in Debt Payoff)</label>
+          </div>
+        </div>
+      )}
 
       <div className={styles.actions}>
         <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>

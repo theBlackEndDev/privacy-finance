@@ -17,6 +17,7 @@ pub struct RecurringTransaction {
     pub next_date: String,
     pub is_active: bool,
     pub auto_post: bool,
+    pub is_debt: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -35,6 +36,7 @@ pub struct CreateRecurringInput {
     pub start_date: String,
     pub end_date: Option<String>,
     pub auto_post: Option<bool>,
+    pub is_debt: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -53,6 +55,7 @@ pub struct UpdateRecurringInput {
     pub next_date: Option<String>,
     pub is_active: Option<bool>,
     pub auto_post: Option<bool>,
+    pub is_debt: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]

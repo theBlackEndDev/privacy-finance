@@ -12,6 +12,7 @@ const VIEW_TITLES: Record<View, string> = {
   import:       'Import',
   recurring:    'Recurring',
   budgets:      'Budgets',
+  debts:        'Debt Payoff',
   rules:        'Rules',
   reports:      'Reports',
   reconciliation: 'Reconciliation',

@@ -62,8 +62,13 @@ pub fn restore_backup(
     state: State<DbState>,
 ) -> AppResult<()> {
     validate_path(&path)?;
+    let mut write_conn = state.write_conn.lock().unwrap();
+    restore_backup_inner(&path, &mut write_conn)
+}
+
+fn restore_backup_inner(path: &str, write_conn: &mut rusqlite::Connection) -> AppResult<()> {
     // First validate the backup file
-    let src = rusqlite::Connection::open(&path)?;
+    let src = rusqlite::Connection::open(path)?;
     let integrity: String = src.query_row(
         "PRAGMA integrity_check", [], |row| row.get(0),
     )?;
@@ -73,16 +78,13 @@ pub fn restore_backup(
         ));
     }
 
-    // Lock the write connection and restore via SQLite backup API
-    let mut write_conn = state.write_conn.lock().unwrap();
-
     // Use backup API to copy from backup source into the live write connection
-    let backup = rusqlite::backup::Backup::new(&src, &mut *write_conn)?;
+    let backup = rusqlite::backup::Backup::new(&src, write_conn)?;
     backup.run_to_completion(100, std::time::Duration::from_millis(10), None)?;
     drop(backup);
 
     // The backup may predate the current schema
-    run_migrations(&write_conn)?;
+    run_migrations(write_conn)?;
 
     Ok(())
 }
@@ -251,6 +253,41 @@ mod tests {
             "SELECT COUNT(*) FROM transactions WHERE id = 'extra-tx'", [], |row| row.get(0),
         ).unwrap();
         assert_eq!(extra_count, 0, "Extra transaction should be gone after restore");
+    }
+
+    #[test]
+    fn restoring_a_backup_from_before_debt_payoff_upgrades_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.db");
+        let count = |c: &Connection, sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+
+        // Put the backup file back to the layout before debt payoff was added.
+        let old = Connection::open(&path).unwrap();
+        run_migrations(&old).unwrap();
+        seed_test_data(&old).unwrap();
+        old.execute_batch(
+            "INSERT INTO recurring_transactions (id, account_id, payee, amount, kind, frequency, start_date, next_date, created_at, updated_at)
+             SELECT 'old-bill', id, 'Rent', 100, 'expense', 'monthly', '2026-01-01', '2026-01-01', '', '' FROM accounts LIMIT 1;
+             DROP TABLE debts;
+             ALTER TABLE recurring_transactions DROP COLUMN is_debt;
+             DELETE FROM tags WHERE name = 'Debt';",
+        ).unwrap();
+        assert!(old.prepare("SELECT * FROM debts").is_err());
+        assert!(old.prepare("SELECT is_debt FROM recurring_transactions").is_err());
+        let transactions = count(&old, "SELECT COUNT(*) FROM transactions");
+        let accounts = count(&old, "SELECT COUNT(*) FROM accounts");
+        assert!(transactions > 0 && accounts > 0);
+        drop(old);
+
+        let mut live = Connection::open_in_memory().unwrap();
+        run_migrations(&live).unwrap();
+        restore_backup_inner(path.to_str().unwrap(), &mut live).unwrap();
+
+        assert_eq!(count(&live, "SELECT COUNT(*) FROM transactions"), transactions);
+        assert_eq!(count(&live, "SELECT COUNT(*) FROM accounts"), accounts);
+        assert_eq!(count(&live, "SELECT is_debt FROM recurring_transactions WHERE id = 'old-bill'"), 0);
+        assert_eq!(count(&live, "SELECT COUNT(*) FROM debts"), 0);
+        assert_eq!(count(&live, "SELECT COUNT(*) FROM tags WHERE name = 'Debt'"), 1);
     }
 
     #[test]

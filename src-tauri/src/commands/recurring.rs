@@ -27,13 +27,14 @@ fn row_to_recurring(row: &rusqlite::Row) -> rusqlite::Result<RecurringTransactio
         auto_post: row.get::<_, i64>(13)? != 0,
         created_at: row.get(14)?,
         updated_at: row.get(15)?,
+        is_debt: row.get::<_, i64>(16)? != 0,
     })
 }
 
 const SELECT_COLS: &str =
     "id, account_id, payee, description, amount, kind, category_id, \
      transfer_to_account_id, frequency, start_date, end_date, next_date, \
-     is_active, auto_post, created_at, updated_at";
+     is_active, auto_post, created_at, updated_at, is_debt";
 
 #[tauri::command]
 pub fn get_all_recurring(state: State<DbState>) -> AppResult<Vec<RecurringTransaction>> {
@@ -58,6 +59,7 @@ pub(crate) fn create_recurring_inner(conn: &rusqlite::Connection, input: CreateR
     let payee = input.payee.unwrap_or_default();
     let description = input.description.unwrap_or_default();
     let auto_post = input.auto_post.unwrap_or(false);
+    let is_debt = input.is_debt.unwrap_or(false);
 
     validate_frequency(&input.frequency)?;
     validate_transfer_target(&input.kind, &input.account_id, input.transfer_to_account_id.as_deref())?;
@@ -73,13 +75,13 @@ pub(crate) fn create_recurring_inner(conn: &rusqlite::Connection, input: CreateR
         "INSERT INTO recurring_transactions
          (id, account_id, payee, description, amount, kind, category_id,
           transfer_to_account_id, frequency, start_date, end_date, next_date,
-          is_active, auto_post, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1, ?13, ?14, ?15)",
+          is_active, auto_post, created_at, updated_at, is_debt)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1, ?13, ?14, ?15, ?16)",
         rusqlite::params![
             id, input.account_id, payee, description, input.amount, input.kind,
             input.category_id, input.transfer_to_account_id, input.frequency,
             input.start_date, input.end_date, next_date,
-            auto_post as i64, now, now,
+            auto_post as i64, now, now, is_debt as i64,
         ],
     )?;
 
@@ -98,6 +100,7 @@ pub(crate) fn create_recurring_inner(conn: &rusqlite::Connection, input: CreateR
         next_date: input.start_date,
         is_active: true,
         auto_post,
+        is_debt,
         created_at: now.clone(),
         updated_at: now,
     })
@@ -115,7 +118,7 @@ pub(crate) fn update_recurring_inner(conn: &rusqlite::Connection, id: String, in
     let current = conn.query_row(
         "SELECT account_id, payee, description, amount, kind, category_id,
                 transfer_to_account_id, frequency, start_date, end_date, next_date,
-                is_active, auto_post
+                is_active, auto_post, is_debt
          FROM recurring_transactions WHERE id = ?1",
         [&id],
         |row| Ok((
@@ -132,6 +135,7 @@ pub(crate) fn update_recurring_inner(conn: &rusqlite::Connection, id: String, in
             row.get::<_, String>(10)?,
             row.get::<_, i64>(11)?,
             row.get::<_, i64>(12)?,
+            row.get::<_, i64>(13)?,
         )),
     ).map_err(|_| AppError::NotFound(format!("recurring transaction {id}")))?;
 
@@ -148,6 +152,7 @@ pub(crate) fn update_recurring_inner(conn: &rusqlite::Connection, id: String, in
     let next_date = input.next_date.unwrap_or(current.10);
     let is_active = input.is_active.map(|b| b as i64).unwrap_or(current.11);
     let auto_post = input.auto_post.map(|b| b as i64).unwrap_or(current.12);
+    let is_debt = input.is_debt.map(|b| b as i64).unwrap_or(current.13);
 
     validate_frequency(&frequency)?;
     validate_transfer_target(&kind, &account_id, transfer_to.as_deref())?;
@@ -157,13 +162,13 @@ pub(crate) fn update_recurring_inner(conn: &rusqlite::Connection, id: String, in
          account_id=?1, payee=?2, description=?3, amount=?4, kind=?5,
          category_id=?6, transfer_to_account_id=?7, frequency=?8,
          start_date=?9, end_date=?10, next_date=?11, is_active=?12,
-         auto_post=?13, updated_at=?14
-         WHERE id=?15",
+         auto_post=?13, updated_at=?14, is_debt=?15
+         WHERE id=?16",
         rusqlite::params![
             account_id, payee, description, amount, kind,
             category_id, transfer_to, frequency,
             start_date, end_date, next_date, is_active,
-            auto_post, now, id,
+            auto_post, now, is_debt, id,
         ],
     )?;
 
@@ -186,6 +191,7 @@ pub(crate) fn update_recurring_inner(conn: &rusqlite::Connection, id: String, in
         next_date,
         is_active: is_active != 0,
         auto_post: auto_post != 0,
+        is_debt: is_debt != 0,
         created_at,
         updated_at: now,
     })
@@ -508,6 +514,7 @@ mod tests {
             start_date: "2026-01-01".into(),
             end_date: None,
             auto_post: None,
+            is_debt: None,
         }
     }
 
@@ -566,6 +573,7 @@ mod tests {
             category_id: None, transfer_to_account_id: None, frequency: None,
             start_date: None, end_date: None, next_date: None,
             is_active: None, auto_post: None,
+            is_debt: None,
         };
         // account_id now equals existing transfer_to → rejected.
         assert!(update_recurring_inner(&conn, rec.id, upd).is_err());

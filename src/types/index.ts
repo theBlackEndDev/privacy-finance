@@ -222,6 +222,7 @@ export interface RecurringTransaction {
   nextDate: string;
   isActive: boolean;
   autoPost: boolean;
+  isDebt: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -238,6 +239,7 @@ export interface CreateRecurringInput {
   startDate: string;
   endDate?: string;
   autoPost?: boolean;
+  isDebt?: boolean;
 }
 
 export interface UpdateRecurringInput {
@@ -254,6 +256,7 @@ export interface UpdateRecurringInput {
   nextDate?: string;
   isActive?: boolean;
   autoPost?: boolean;
+  isDebt?: boolean;
 }
 
 export interface DueRecurringItem {
@@ -264,6 +267,44 @@ export interface DueRecurringItem {
 export interface GenerateResult {
   generatedCount: number;
   itemsProcessed: number;
+}
+
+// ── Debt Payoff ──────────────────────────────────────────────────
+
+export type DebtKind = 'credit_card' | 'car_loan' | 'personal_loan' | 'student_loan' | 'mortgage' | 'other';
+
+/** Rates are thousandths of a percent (22.99% = 22990). Amounts are cents. */
+export interface DebtInput {
+  name: string;
+  kind: DebtKind;
+  accountId: string | null;
+  payee: string | null;
+  balance: number;
+  balanceDate: string;
+  aprMilli: number;
+  minPayment: number;
+  /** What this debt adds to the fixed monthly total, kept after it is paid off. */
+  basePayment: number;
+  monthlyCharges: number;
+  promoAprMilli: number | null;
+  promoEndDate: string | null;
+}
+
+export interface Debt extends DebtInput {
+  id: string;
+  paidThisMonth: number;
+  /** The part of paidThisMonth that balance already includes. */
+  paidInBalance: number;
+}
+
+export interface DebtSuggestion {
+  name: string;
+  kind: DebtKind;
+  accountId: string | null;
+  payee: string | null;
+  balance: number;
+  payment: number;
+  monthlyCharges: number;
 }
 
 // ── Search ────────────────────────────────────────────────────────
@@ -590,4 +631,4 @@ export interface AISearchResult {
 
 // ── Views ─────────────────────────────────────────────────────────
 
-export type View = 'dashboard' | 'accounts' | 'account-detail' | 'transactions' | 'categories' | 'import' | 'recurring' | 'budgets' | 'rules' | 'reports' | 'reconciliation';
+export type View = 'dashboard' | 'accounts' | 'account-detail' | 'transactions' | 'categories' | 'import' | 'recurring' | 'budgets' | 'debts' | 'rules' | 'reports' | 'reconciliation';

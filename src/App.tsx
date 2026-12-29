@@ -10,6 +10,7 @@ import { DashboardPage } from './views/DashboardPage';
 import { ImportPage } from './views/ImportPage';
 import { RecurringPage } from './views/RecurringPage';
 import { BudgetsPage } from './views/BudgetsPage';
+import { DebtsPage } from './views/DebtsPage';
 import { RulesPage } from './views/RulesPage';
 import { ReportsPage } from './views/ReportsPage';
 import { ReconciliationPage } from './views/ReconciliationPage';
@@ -98,6 +99,7 @@ function AppShell() {
       case 'import':       return <ErrorBoundary><ImportPage /></ErrorBoundary>;
       case 'recurring':    return <ErrorBoundary><RecurringPage /></ErrorBoundary>;
       case 'budgets':      return <ErrorBoundary><BudgetsPage /></ErrorBoundary>;
+      case 'debts':        return <ErrorBoundary><DebtsPage /></ErrorBoundary>;
       case 'rules':        return <ErrorBoundary><RulesPage /></ErrorBoundary>;
       case 'reports':      return <ErrorBoundary><ReportsPage /></ErrorBoundary>;
       case 'reconciliation': return <ErrorBoundary><ReconciliationPage /></ErrorBoundary>;
