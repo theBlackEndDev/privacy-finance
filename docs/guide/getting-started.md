@@ -65,7 +65,7 @@ Click **Create account**.
 
 ## 5. Look at your categories
 
-**Categories** are groups like Food and Housing. They show you what you spend money on. The app made some for you, and
+**Categories** are names like Food and Housing. They show you what you spend money on. The app made some for you, and
 you can change them later.
 
 ![The list of starter categories](images/setup-categories.png)

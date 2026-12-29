@@ -61,8 +61,7 @@ smarter answers to harder questions.
 
 ## Something looks wrong?
 
-**Nothing pops up when you type a name.** No purchase has that word. Check the spelling, or type just the first few
-letters.
+**It says "No results found".** No purchase has that word. Check the spelling, or type just the first few letters.
 
 **It says "I can't answer that yet".** Try one of the questions in the list above.
 

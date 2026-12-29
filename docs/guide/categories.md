@@ -1,7 +1,7 @@
 # Sort your spending
 
-Sorting tells you what your money went to. A **category** is a group, like Food or Utilities. *Utilities* means things
-like power and water.
+Sorting tells you what your money went to. A **category** is a kind of spending, like Food or Utilities. *Utilities*
+means things like power and water.
 
 **You need:** some transactions. A **transaction** is one time money came in or went out.
 [Bring in your bank history](import.md) if you have none.
@@ -14,7 +14,31 @@ The app starts with a list of categories. You can add more.
 2. Click **+ Add Category**.
 3. Type a **Category Name**, like *Pets*.
 4. Pick the **Type**. **Expense** is for money you spend. **Income** is for money you get.
-5. Pick a color and click **Save**.
+5. For an **Expense**, pick a **Group**, or leave **No group**. [Groups](#put-categories-in-groups) are explained next.
+6. Pick a color and click **Save**.
+
+## Put categories in groups
+
+A **group** holds categories that belong together. The app starts with groups like **Essentials** and **Lifestyle**.
+Groups are how the [Budgets](budgets.md#make-your-budget) page is laid out.
+
+1. Click **Categories** on the left.
+2. Click **+ Add Group**.
+3. Type a **Group Name**, like *Pets*, and click **Save**.
+
+![The Categories page with the Add Group button marked and the Essentials group below](images/categories-groups.png)
+
+To put a category in a group, click **Edit** next to the category, pick from **Group**, and click **Save**.
+
+You can also make a group while you add or edit a category. In **Group**, pick **+ New group…**, type a **New group
+name**, and click **Save**.
+
+![A new category called Pet Food going into a new group called Pets](images/categories-group-pick.png)
+
+**Rename** next to a group changes its name. **Delete** next to a group removes only the group. Its categories are
+kept. They move to **Ungrouped**, or just sit in the list if you have no groups left.
+
+Only spending categories have groups. **Income** categories are listed on their own.
 
 ## Put a purchase in a category
 
@@ -32,7 +56,8 @@ A **rule** says: "When you see this name, put it in this category." You make it 
 1. Click **Rules** on the left.
 2. Click **+ New Rule**.
 3. **Rule Name** is any name you like. Ours is *Sunny Market is food*.
-4. Leave **Match Field** on **Payee** and **Match Type** on **Contains**. *Payee* means who got the money.
+4. Leave **Match Field** on **Payee** and **Match Type** on **Contains**. *Payee* means who got the money. A rule can
+   also match the **Amount**, typed in dollars, like `12.50`.
 5. In **Pattern**, type part of the store's name. We typed `Sunny`. Big and small letters don't matter.
 6. In **Assign Category**, pick the category. Ours is **Food**.
 7. Click **Create Rule**.

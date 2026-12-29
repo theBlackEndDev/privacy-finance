@@ -56,7 +56,8 @@ To stop a bill for a while, click ⏸ next to it. To change it, click ✎.
 
 ![January's budget with 400.00 typed for Food](images/budgets-amounts.png)
 
-In the picture, we clicked **Lifestyle** to fold that group up. Click it again to open it.
+The list is split into [groups](categories.md#put-categories-in-groups). In the picture, we clicked **Lifestyle** to fold
+that group up. Click it again to open it.
 
 ## Read it
 
