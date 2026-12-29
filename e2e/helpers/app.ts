@@ -3,11 +3,14 @@ import { unlinkSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
 
+// Must match the identifier in src-tauri/tauri.e2e.conf.json.
+const E2E_IDENTIFIER = 'com.privacyfinance.app.e2e';
+
 function getAppDataDir(): string {
   if (process.platform === 'darwin') {
-    return join(homedir(), 'Library/Application Support/com.privacyfinance.app');
+    return join(homedir(), 'Library/Application Support', E2E_IDENTIFIER);
   }
-  return join(homedir(), '.local/share/com.privacyfinance.app');
+  return join(homedir(), '.local/share', E2E_IDENTIFIER);
 }
 
 function tryUnlink(path: string) {
@@ -19,6 +22,9 @@ function tryUnlink(path: string) {
  */
 export function resetDatabase() {
   const dir = getAppDataDir();
+  if (!dir.endsWith(E2E_IDENTIFIER)) {
+    throw new Error(`Refusing to delete a database outside the e2e data directory: ${dir}`);
+  }
   tryUnlink(join(dir, 'privacyfinance.db'));
   tryUnlink(join(dir, 'privacyfinance.db-wal'));
   tryUnlink(join(dir, 'privacyfinance.db-shm'));

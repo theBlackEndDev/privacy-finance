@@ -4,6 +4,10 @@ mod helpers;
 mod commands;
 mod models;
 
+// The e2e feature embeds a WebDriver server that lets any local process drive the app.
+#[cfg(all(feature = "e2e", not(debug_assertions)))]
+compile_error!("the `e2e` feature is for debug builds only");
+
 use db::init_db;
 use tauri::Manager;
 
