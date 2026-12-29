@@ -11,7 +11,12 @@ import { Spinner } from '../components/ui/Spinner';
 import { useToast } from '../components/ui/Toast';
 
 export function CategoriesPage() {
-  const { categories, groups, loading, refresh: load } = useCategories();
+  const { categories, groups: allGroups, loading, refresh: load } = useCategories();
+  // Only expenses are shown by group, so leave out groups that hold nothing but income (the default Income group).
+  const groups = allGroups.filter((g) => {
+    const members = categories.filter((c) => c.groupId === g.id);
+    return members.length === 0 || members.some((c) => c.type === 'expense');
+  });
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Category | undefined>();
   // null = closed, {} = adding, { group } = renaming.

@@ -58,6 +58,15 @@ describe('CategoriesPage groups', () => {
     expect(screen.getByText('Loose')).toBeInTheDocument();
   });
 
+  it('leaves out a group that holds only income', async () => {
+    groups = [group('g0', 'Income'), ...groups];
+    api.getAll.mockResolvedValue([category('Salary', 'income', 'g0'), category('Rent', 'expense', 'g1')]);
+    await renderPage();
+    expect(headings()).toEqual(['Bills', 'Fun', 'Empty one']);
+    await userEvent.click(screen.getByTestId('create-category-btn'));
+    expect(within(screen.getByTestId('cat-group-select')).queryByText('Income')).not.toBeInTheDocument();
+  });
+
   it('adds a group and shows it although it is empty', async () => {
     api.createGroup.mockImplementation((name: string) => {
       groups = [...groups, group('g4', name)];

@@ -48,6 +48,35 @@ describe('Categories', () => {
     expect(updatedCount).toBe(initialCount + 1);
   });
 
+  it('adds a custom group and puts new categories in it', async () => {
+    await clickButton(sel.createGroupBtn);
+    await fillInput(sel.groupNameInput, 'E2E Pets');
+    await clickButton(sel.groupSubmitBtn);
+    await browser.pause(500);
+    expect(await $('h3=E2E Pets').isDisplayed()).toBe(true);
+
+    await clickButton(sel.createCategoryBtn);
+    await fillInput(sel.catNameInput, 'E2E Dog Food');
+    await selectOption(sel.catGroupSelect, 'E2E Pets');
+    await clickButton(sel.catSubmitBtn);
+    await browser.pause(500);
+
+    // Make a group from the category form itself.
+    await clickButton(sel.createCategoryBtn);
+    await fillInput(sel.catNameInput, 'E2E Yarn');
+    await selectOption(sel.catGroupSelect, '+ New group…');
+    await fillInput(sel.catNewGroupInput, 'E2E Hobbies');
+    await clickButton(sel.catSubmitBtn);
+    await browser.pause(500);
+
+    await navigateTo('budgets');
+    await browser.pause(1000);
+    const budget = await $('[data-testid=main-content]').getText();
+    for (const name of ['E2E Pets', 'E2E Dog Food', 'E2E Hobbies', 'E2E Yarn']) expect(budget).toContain(name);
+    await navigateTo('categories');
+    await browser.pause(500);
+  });
+
   it('edits category name', async () => {
     // CategoryRow has Edit and Delete buttons directly in the row.
     // Click the Edit button within the row that contains "E2E Test Category".
