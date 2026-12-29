@@ -1,0 +1,41 @@
+.light,
+html:not(.js) {
+  --bg: #fbfdfd;
+  --fg: #1c2f33;
+  --sidebar-bg: #ffffff;
+  --sidebar-fg: #33484d;
+  --sidebar-active: #0f766e;
+  --sidebar-header-border-color: #0d9488;
+  --links: #0f766e;
+  --quote-bg: #ecf7f6;
+  --quote-border: #cfe8e5;
+  --table-border-color: #d8e4e8;
+  --table-header-bg: #ecf7f6;
+  --table-alternate-bg: #f6fafa;
+}
+
+:root {
+  --content-max-width: 800px;
+}
+
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.content main {
+  font-size: 1.8rem;
+  line-height: 1.65;
+}
+
+.content img {
+  border: 1px solid #d8e4e8;
+  border-radius: 10px;
+}
+
+.content table {
+  margin-inline: 0;
+}
+
+.content li {
+  margin-block: 0.4em;
+}

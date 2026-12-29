@@ -11,7 +11,9 @@
     "test:e2e": "npm run test:e2e:build && wdio run e2e/wdio.conf.ts",
     "test:e2e:build": "tauri build --debug --no-bundle --features e2e",
     "test:e2e:only": "wdio run e2e/wdio.conf.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "docs:screenshots": "node scripts/docs-screenshots.mjs",
+    "docs:build": "mdbook build docs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

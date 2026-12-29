@@ -38,3 +38,6 @@ credentials.json
 service-account*.json
 serviceAccount*.json
 # --- end safety baseline ---
+
+# built docs site
+docs/book/
