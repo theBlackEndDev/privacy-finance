@@ -49,7 +49,6 @@ pub fn run_migrations(conn: &Connection) -> AppResult<()> {
     populate_fts(conn)?;
     add_is_split_column(conn)?;
     add_category_group_id_column(conn)?;
-    seed_category_groups(conn)?;
     add_target_amount_column(conn)?;
     fix_transfer_signs(conn)?;
     add_rollover_amount_column(conn)?;
@@ -124,33 +123,25 @@ fn add_is_split_column(conn: &Connection) -> AppResult<()> {
 }
 
 /// Idempotent: add group_id column to categories if it doesn't exist.
+/// The default groups are seeded only along with the column (a new database, or
+/// one from before groups), so a user who deletes every group keeps it that way.
 fn add_category_group_id_column(conn: &Connection) -> AppResult<()> {
     let has_column: bool = conn
         .prepare("PRAGMA table_info(categories)")?
         .query_map([], |row| row.get::<_, String>(1))?
         .any(|name| name.as_deref() == Ok("group_id"));
     if !has_column {
-        conn.execute_batch("ALTER TABLE categories ADD COLUMN group_id TEXT REFERENCES category_groups(id) ON DELETE SET NULL")?;
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch("ALTER TABLE categories ADD COLUMN group_id TEXT REFERENCES category_groups(id) ON DELETE SET NULL")?;
+        seed_category_groups(&tx)?;
+        tx.commit()?;
     }
     Ok(())
 }
 
-/// Idempotent: seed default category groups and assign categories to them.
+/// Create the default category groups and assign the default categories to them.
+/// The table must be empty.
 fn seed_category_groups(conn: &Connection) -> AppResult<()> {
-    let count: i64 = conn.query_row("SELECT COUNT(*) FROM category_groups", [], |row| row.get(0))?;
-    if count > 0 {
-        return Ok(());
-    }
-
-    // Check if group_id column exists (it should after add_category_group_id_column)
-    let has_column: bool = conn
-        .prepare("PRAGMA table_info(categories)")?
-        .query_map([], |row| row.get::<_, String>(1))?
-        .any(|name| name.as_deref() == Ok("group_id"));
-    if !has_column {
-        return Ok(());
-    }
-
     let now = now_utc();
 
     let grp_essentials = uuid::Uuid::new_v4().to_string();
@@ -711,6 +702,61 @@ pub fn seed_test_data(conn: &Connection) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn number(conn: &Connection, sql: &str) -> i64 {
+        conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    const GROUPS: &str = "SELECT COUNT(*) FROM category_groups";
+    const GROUPED: &str = "SELECT COUNT(*) FROM categories WHERE group_id IS NOT NULL";
+
+    fn new_db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        run_migrations(&conn).unwrap();
+        conn
+    }
+
+    fn delete_all_groups(conn: &Connection) {
+        conn.execute_batch("UPDATE categories SET group_id = NULL; DELETE FROM category_groups;")
+            .unwrap();
+    }
+
+    #[test]
+    fn new_database_gets_default_groups_once() {
+        let conn = new_db();
+        run_migrations(&conn).unwrap();
+        assert_eq!(number(&conn, GROUPS), 4);
+        assert_eq!(number(&conn, GROUPED), 15);
+    }
+
+    #[test]
+    fn deleted_groups_stay_deleted_at_the_next_start() {
+        let conn = new_db();
+        delete_all_groups(&conn);
+        run_migrations(&conn).unwrap();
+        assert_eq!(number(&conn, GROUPS), 0);
+        assert_eq!(number(&conn, GROUPED), 0);
+    }
+
+    #[test]
+    fn database_from_before_groups_gets_default_groups() {
+        let conn = new_db();
+        conn.execute_batch("ALTER TABLE categories DROP COLUMN group_id; DROP TABLE category_groups;")
+            .unwrap();
+        run_migrations(&conn).unwrap();
+        assert_eq!(number(&conn, GROUPS), 4);
+        assert_eq!(number(&conn, GROUPED), 15);
+    }
+
+    #[test]
+    fn delete_all_data_brings_back_default_groups() {
+        let conn = new_db();
+        delete_all_groups(&conn);
+        reset_all_data(&conn).unwrap();
+        assert_eq!(number(&conn, GROUPS), 4);
+        assert_eq!(number(&conn, GROUPED), 15);
+    }
 
     #[test]
     fn rebuild_fts_keeps_rows() {

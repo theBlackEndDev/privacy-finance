@@ -45,12 +45,22 @@ export interface Category {
   updatedAt: string;
 }
 
+export interface CategoryGroup {
+  id: string;
+  name: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CreateCategoryInput {
   name: string;
   type: Category['type'];
   color?: string;
   icon?: string;
   sortOrder?: number;
+  groupId?: string | null;
+  newGroupName?: string;
 }
 
 export interface UpdateCategoryInput {
@@ -61,6 +71,7 @@ export interface UpdateCategoryInput {
   sortOrder?: number;
   isArchived?: boolean;
   groupId?: string | null;
+  newGroupName?: string;
 }
 
 // ── Transactions ──────────────────────────────────────────────────

@@ -21,7 +21,7 @@ vi.mock('../api/settings', () => ({
   settingsApi: { get: () => Promise.resolve('true'), set: () => Promise.resolve() },
 }));
 vi.mock('../api/accounts', () => ({ accountsApi: { getAll: () => Promise.resolve([]) } }));
-vi.mock('../api/categories', () => ({ categoriesApi: { getAll: () => Promise.resolve([]) } }));
+vi.mock('../api/categories', () => ({ categoriesApi: { getAll: () => Promise.resolve([]), getGroups: () => Promise.resolve([]) } }));
 
 vi.mock('../components/layout/MainLayout', () => ({
   MainLayout: ({ children }: { children: React.ReactNode }) => {

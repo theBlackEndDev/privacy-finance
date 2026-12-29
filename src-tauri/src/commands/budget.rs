@@ -149,7 +149,7 @@ fn get_budget_inner(conn: &rusqlite::Connection, year: i32, month: i32) -> AppRe
          LEFT JOIN category_groups cg ON c.group_id = cg.id
          LEFT JOIN ({SPENT_BY_CATEGORY_SQL}) t_sum ON t_sum.category_id = bi.category_id
          WHERE bi.budget_id = ?2
-         ORDER BY COALESCE(cg.sort_order, 999), c.sort_order"
+         ORDER BY COALESCE(cg.sort_order, 999), c.sort_order, c.name"
     ))?;
 
     let items: Vec<BudgetCategoryRow> = stmt
@@ -1089,5 +1089,23 @@ mod tests {
         let activity = super::get_category_activity_inner(&conn, &food_id, 2026, 6).unwrap();
         let rows: Vec<(&str, i64)> = activity.iter().map(|t| (t.id.as_str(), t.amount)).collect();
         assert_eq!(rows, vec![("split", 7000)]);
+    }
+
+    #[test]
+    fn get_budget_shows_the_current_category_groups() {
+        use super::get_budget_inner;
+        let conn = setup_db();
+        conn.execute_batch(
+            "UPDATE category_groups SET name = 'Bills' WHERE name = 'Essentials';
+             INSERT INTO category_groups VALUES ('g', 'Pets', 9, '', '');
+             UPDATE categories SET group_id = 'g' WHERE name = 'Food';
+             INSERT INTO budgets (id, year, month, notes, created_at, updated_at) VALUES ('b', 2026, 6, '', '', '');",
+        ).unwrap();
+
+        let items = get_budget_inner(&conn, 2026, 6).unwrap().unwrap().items;
+
+        assert_eq!(items[0].group_name.as_deref(), Some("Bills"));
+        let last = items.last().unwrap();
+        assert_eq!((last.category_name.as_str(), last.group_name.as_deref()), ("Food", Some("Pets")));
     }
 }
