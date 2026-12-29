@@ -21,7 +21,7 @@ pub struct ModelStatus {
 /// Configuration for the local model
 pub const MODEL_NAME: &str = "qwen2.5-coder-1.5b-instruct";
 pub const MODEL_FILENAME: &str = "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf";
-pub const MODEL_URL: &str = "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf";
+pub const MODEL_URL: &str = "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/f86cb2c1fa58255f8052cc32aeede1b7482d4361/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf";
 pub const MODEL_SIZE_APPROX: u64 = 1_000_000_000; // ~1GB
 /// Expected SHA-256 checksum for the model file (verified after download)
 pub const MODEL_SHA256: &str = "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046";

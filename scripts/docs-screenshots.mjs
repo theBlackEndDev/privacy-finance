@@ -45,7 +45,7 @@ if (!process.argv.includes('--skip-build')) {
 if (await portOpen()) throw new Error('Port 4445 is in use. Close the other test copy of the app first.');
 rmSync(DATA, { recursive: true, force: true });
 mkdirSync(IMAGES, { recursive: true });
-const app = spawn(join(TARGET, 'debug/tauri-app'), { stdio: 'ignore' });
+const app = spawn(join(TARGET, 'debug/privacy-finance'), { stdio: 'ignore' });
 
 try {
   for (let i = 0; !(await portOpen()); i++) {
