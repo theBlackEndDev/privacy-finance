@@ -128,7 +128,20 @@ const TEMPLATES: &[Template] = &[
         requires_merchant: false,
         min_score: 5,
     },
-    // ── Top merchants / category breakdown ────────────────────────
+    // ── Category breakdown (by category, or by payee within one) ──
+    Template {
+        intent: SearchIntent::CategoryDetail,
+        card_type: CardType::Breakdown,
+        keywords: &[
+            ("breakdown", 6), ("by category", 6), ("spending breakdown", 8),
+            ("category breakdown", 8),
+        ],
+        anti_keywords: &[],
+        requires_category: false,
+        requires_merchant: false,
+        min_score: 5,
+    },
+    // ── Top merchants ─────────────────────────────────────────────
     Template {
         intent: SearchIntent::TopMerchants,
         card_type: CardType::Breakdown,
@@ -136,8 +149,7 @@ const TEMPLATES: &[Template] = &[
             ("where does my money go", 10), ("top merchants", 9),
             ("biggest payees", 8), ("who do i pay", 7),
             ("where do i spend", 8), ("where do i shop", 7),
-            ("breakdown", 6), ("by category", 6), ("spending breakdown", 8),
-            ("category breakdown", 8),
+            ("by merchant", 8), ("by payee", 8),
         ],
         anti_keywords: &[],
         requires_category: false,
