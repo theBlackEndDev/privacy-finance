@@ -50,9 +50,10 @@ describe('Search', () => {
     // Wait for debounce (250ms) plus rendering
     await browser.pause(1000);
 
+    // The dropdown also opens for "No results found", so look for a result row.
     const results = await $(sel.searchResults);
-    const visible = await results.isDisplayed().catch(() => false);
-    if (visible) {
+    const found = await $(`${sel.searchResults} [role="option"]`).isExisting();
+    if (found) {
       const resultsText = await results.getText();
       expect(resultsText.toLowerCase()).toContain('whole');
     } else {
@@ -63,6 +64,7 @@ describe('Search', () => {
       await browser.pause(1000);
       const results2 = await $(sel.searchResults);
       expect(await results2.isDisplayed().catch(() => false)).toBe(true);
+      expect(await $(`${sel.searchResults} [role="option"]`).isExisting()).toBe(true);
     }
 
     // Clear search to reset state

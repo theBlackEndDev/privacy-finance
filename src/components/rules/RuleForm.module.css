@@ -42,6 +42,16 @@
   box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
 }
 
+.error {
+  font-size: 0.8125rem;
+  color: var(--color-expense);
+}
+
+.note {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
 .actions {
   display: flex;
   justify-content: flex-end;

@@ -22,6 +22,7 @@ import { BudgetMonthNav } from '../budgets/BudgetMonthNav';
 import { BudgetDetailPanel } from '../budgets/BudgetDetailPanel';
 import { SettingsModal } from '../layout/SettingsModal';
 import { RulesPage } from '../../views/RulesPage';
+import { MonthPicker } from '../ui/MonthPicker';
 import type { BudgetCategoryRow, RecurringTransaction } from '../../types';
 
 vi.mock('../../context/AccountContext', () => ({ useAccounts: () => ({ accounts: [] }) }));
@@ -77,6 +78,7 @@ describe.each([
   ['BudgetDetailPanel', <BudgetDetailPanel row={budgetRow} year={2026} month={1} onClose={none} onUpdateTarget={none} />],
   ['SettingsModal', <SettingsModal onClose={none} />, 'Delete rate USD/EUR on 2026-01-02'],
   ['RulesPage', <RulesPage />, 'Delete rule Netflix'],
+  ['MonthPicker', <MonthPicker value="2026-01" onChange={none} />, 'Month: January 2026'],
 ] as [string, React.ReactElement, ...string[]][])('%s', (_, ui, ...buttons) => {
   it('gives every control and button a name', async () => {
     render(<ToastProvider>{ui}</ToastProvider>);

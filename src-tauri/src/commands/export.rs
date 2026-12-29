@@ -215,6 +215,16 @@ fn export_all_data_json_inner(
     Ok(())
 }
 
+// ── write_report_file ───────────────────────────────────────────────
+
+/// Save a report the frontend has already formatted to the path picked in the save dialog.
+#[tauri::command]
+pub fn write_report_file(path: String, contents: String) -> AppResult<()> {
+    validate_path(&path)?;
+    std::fs::write(path, contents)?;
+    Ok(())
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────
 
 fn build_filter_clause(filters: &ExportFilters) -> (String, Vec<String>) {
@@ -484,6 +494,24 @@ mod tests {
         assert!(!accounts.is_empty(), "Should have seed accounts");
         assert!(!categories.is_empty(), "Should have seed categories");
         assert!(!transactions.is_empty(), "Should have seed transactions");
+    }
+
+    #[test]
+    fn report_file_is_written_as_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.csv");
+
+        write_report_file(path.to_str().unwrap().into(), "payee,total\nShop,12.00".into()).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "payee,total\nShop,12.00");
+    }
+
+    #[test]
+    fn report_file_rejects_traversal_and_unwritable_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let traversal = dir.path().join("..").join("report.csv");
+        assert!(write_report_file(traversal.to_str().unwrap().into(), "x".into()).is_err());
+        assert!(write_report_file(dir.path().to_str().unwrap().into(), "x".into()).is_err());
     }
 
     #[test]

@@ -89,6 +89,7 @@ pub fn run() {
             commands::export::export_transactions_csv,
             commands::export::export_transactions_json,
             commands::export::export_all_data_json,
+            commands::export::write_report_file,
             commands::backup::create_backup,
             commands::backup::restore_backup,
             commands::backup::get_backup_info,

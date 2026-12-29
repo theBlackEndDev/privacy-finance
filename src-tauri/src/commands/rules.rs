@@ -53,28 +53,99 @@ fn validate_regex_pattern(pattern: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Amount patterns are dollars. Rules saved before that were compared with cents, and the
+/// ones that could match anything (all digits, or any regex) still are. A leading '$' marks
+/// a dollar pattern: no cents pattern that matched anything starts with one.
+fn is_cents_pattern(match_type: &str, pattern: &str) -> bool {
+    if match_type == "regex" {
+        !pattern.starts_with('$')
+    } else {
+        pattern.chars().all(|c| c.is_ascii_digit())
+    }
+}
+
+/// "$1,200.50" -> "1200.50". None when the text is not a number of dollars.
+fn parse_dollars(pattern: &str) -> Option<String> {
+    let text = pattern.trim();
+    let text = text.strip_prefix('$').unwrap_or(text).trim_start();
+    // Commas only as thousands separators, so "12,50" is not read as 1250.
+    let number = Regex::new(r"^([0-9]{1,3}(,[0-9]{3})+|[0-9]*)(\.[0-9]{0,2})?$").unwrap();
+    (number.is_match(text) && text.contains(|c: char| c.is_ascii_digit()))
+        .then(|| text.replace(',', ""))
+}
+
+/// The text to compare a stored pattern as, and whether the amount is compared in dollars.
+/// None means the rule cannot match anything.
+fn effective_pattern(match_field: &str, match_type: &str, pattern: &str) -> Option<(String, bool)> {
+    if match_field != "amount" || is_cents_pattern(match_type, pattern) {
+        return Some((pattern.to_string(), false));
+    }
+    if match_type == "regex" {
+        return Some((pattern[1..].to_string(), true));
+    }
+    let number = parse_dollars(pattern)?;
+    if match_type != "exact" {
+        return Some((number, true));
+    }
+    let (whole, cents) = number.split_once('.').unwrap_or((&number, ""));
+    let whole = whole.trim_start_matches('0');
+    let whole = if whole.is_empty() { "0" } else { whole };
+    Some((format!("{whole}.{cents:0<2}"), true))
+}
+
+/// What to store for a new or edited rule. A pattern the edit leaves alone is kept as it is,
+/// so saving or toggling an older cents rule does not change what it matches.
+fn pattern_to_store(
+    existing: Option<&CategorizationRule>,
+    match_field: &str,
+    match_type: &str,
+    pattern: &str,
+) -> AppResult<String> {
+    let unchanged = existing.is_some_and(|r| {
+        r.match_field == match_field && r.match_type == match_type && r.pattern == pattern
+    });
+    if unchanged {
+        return Ok(pattern.to_string());
+    }
+    let is_amount = match_field == "amount";
+    if match_type == "regex" {
+        let body = if is_amount { pattern.strip_prefix('$').unwrap_or(pattern) } else { pattern };
+        validate_regex_pattern(body)?;
+        return Ok(if is_amount { format!("${body}") } else { body.to_string() });
+    }
+    if !is_amount {
+        return Ok(pattern.to_string());
+    }
+    parse_dollars(pattern).map(|number| format!("${number}")).ok_or_else(|| {
+        AppError::Validation("Amount pattern must be a number, like 12, 12.00 or $1,200.50".into())
+    })
+}
+
 /// A rule with its regex pre-compiled (if applicable) for efficient batch matching.
 struct CompiledRule {
     rule: CategorizationRule,
     compiled_regex: Option<Regex>,
     pattern_lower: String,
+    dollars: bool,
 }
 
 impl CompiledRule {
     fn from_rules(rules: &[CategorizationRule]) -> Vec<CompiledRule> {
         rules
             .iter()
-            .map(|r| {
+            .filter_map(|r| {
+                let (pattern, dollars) = effective_pattern(&r.match_field, &r.match_type, &r.pattern)?;
                 let compiled_regex = if r.match_type == "regex" {
-                    Regex::new(&format!("(?i){}", r.pattern)).ok()
+                    Regex::new(&format!("(?i){}", pattern)).ok()
                 } else {
                     None
                 };
-                CompiledRule {
+                Some(CompiledRule {
                     rule: r.clone(),
                     compiled_regex,
-                    pattern_lower: r.pattern.to_lowercase(),
-                }
+                    pattern_lower: pattern.to_lowercase(),
+                    dollars,
+                })
             })
             .collect()
     }
@@ -108,10 +179,11 @@ fn matches_value(value: &str, match_type: &str, pattern: &str) -> bool {
     }
 }
 
-fn get_field_value(payee: &str, description: &str, amount: i64, match_field: &str) -> String {
+fn get_field_value(payee: &str, description: &str, amount: i64, match_field: &str, dollars: bool) -> String {
     match match_field {
         "payee" => payee.to_string(),
         "description" => description.to_string(),
+        "amount" if dollars => format!("{}.{:02}", amount.unsigned_abs() / 100, amount.unsigned_abs() % 100),
         "amount" => amount.abs().to_string(),
         _ => String::new(),
     }
@@ -124,15 +196,13 @@ pub fn create_rule(
 ) -> AppResult<CategorizationRule> {
     validate_match_field(&input.match_field)?;
     validate_match_type(&input.match_type)?;
-    if input.match_type == "regex" {
-        validate_regex_pattern(&input.pattern)?;
-    }
     if input.name.trim().is_empty() {
         return Err(AppError::Validation("Rule name cannot be empty".into()));
     }
     if input.pattern.trim().is_empty() {
         return Err(AppError::Validation("Pattern cannot be empty".into()));
     }
+    let pattern = pattern_to_store(None, &input.match_field, &input.match_type, &input.pattern)?;
 
     let conn = state.write_conn.lock().unwrap();
     let id = Uuid::new_v4().to_string();
@@ -156,7 +226,7 @@ pub fn create_rule(
             input.name.trim(),
             input.match_field,
             input.match_type,
-            input.pattern,
+            pattern,
             input.category_id,
             priority,
             now,
@@ -169,7 +239,7 @@ pub fn create_rule(
         name: input.name.trim().to_string(),
         match_field: input.match_field,
         match_type: input.match_type,
-        pattern: input.pattern,
+        pattern,
         category_id: input.category_id,
         priority,
         is_active: true,
@@ -215,16 +285,13 @@ pub fn update_rule(
         |row| row_to_rule(row),
     ).map_err(|_| AppError::NotFound(format!("Rule {} not found", id)))?;
 
+    let match_field = input.match_field.unwrap_or_else(|| existing.match_field.clone());
+    let match_type = input.match_type.unwrap_or_else(|| existing.match_type.clone());
+    let pattern = input.pattern.unwrap_or_else(|| existing.pattern.clone());
+    let pattern = pattern_to_store(Some(&existing), &match_field, &match_type, &pattern)?;
     let name = input.name.unwrap_or(existing.name);
-    let match_field = input.match_field.unwrap_or(existing.match_field);
-    let match_type = input.match_type.unwrap_or(existing.match_type);
-    let pattern = input.pattern.unwrap_or(existing.pattern);
     let category_id = input.category_id.unwrap_or(existing.category_id);
     let is_active = input.is_active.unwrap_or(existing.is_active);
-
-    if match_type == "regex" {
-        validate_regex_pattern(&pattern)?;
-    }
 
     conn.execute(
         "UPDATE categorization_rules SET name=?1, match_field=?2, match_type=?3, pattern=?4, category_id=?5, is_active=?6, updated_at=?7 WHERE id=?8",
@@ -294,7 +361,7 @@ fn apply_rules_to_rows(
 
     for (tx_id, payee, description, amount) in txns {
         for cr in compiled_rules {
-            let value = get_field_value(payee, description, *amount, &cr.rule.match_field);
+            let value = get_field_value(payee, description, *amount, &cr.rule.match_field, cr.dollars);
             if cr.matches(&value) {
                 tx.execute(
                     "UPDATE transactions SET category_id = ?1, updated_at = ?2 WHERE id = ?3",
@@ -367,11 +434,23 @@ pub fn test_rule(
 ) -> AppResult<Vec<RuleTestResult>> {
     validate_match_field(&match_field)?;
     validate_match_type(&match_type)?;
+    let conn = state.read_conn.lock().unwrap();
+    test_rule_inner(&conn, &match_field, &match_type, &pattern)
+}
+
+fn test_rule_inner(
+    conn: &rusqlite::Connection,
+    match_field: &str,
+    match_type: &str,
+    pattern: &str,
+) -> AppResult<Vec<RuleTestResult>> {
+    let Some((pattern, dollars)) = effective_pattern(match_field, match_type, pattern) else {
+        return Ok(Vec::new());
+    };
     if match_type == "regex" {
         validate_regex_pattern(&pattern)?;
     }
 
-    let conn = state.read_conn.lock().unwrap();
     let mut stmt = conn.prepare(
         "SELECT id, date, payee, description, amount FROM transactions ORDER BY date DESC LIMIT 500"
     )?;
@@ -389,8 +468,8 @@ pub fn test_rule(
 
     let mut results = Vec::new();
     for (id, date, payee, description, amount) in txns {
-        let value = get_field_value(&payee, &description, amount, &match_field);
-        if matches_value(&value, &match_type, &pattern) {
+        let value = get_field_value(&payee, &description, amount, match_field, dollars);
+        if matches_value(&value, match_type, &pattern) {
             results.push(RuleTestResult {
                 transaction_id: id,
                 date,
@@ -570,9 +649,113 @@ mod tests {
 
     #[test]
     fn test_get_field_value() {
-        assert_eq!(get_field_value("payee1", "desc1", -5000, "payee"), "payee1");
-        assert_eq!(get_field_value("payee1", "desc1", -5000, "description"), "desc1");
-        assert_eq!(get_field_value("payee1", "desc1", -5000, "amount"), "5000");
+        assert_eq!(get_field_value("payee1", "desc1", -5000, "payee", false), "payee1");
+        assert_eq!(get_field_value("payee1", "desc1", -5000, "description", false), "desc1");
+        assert_eq!(get_field_value("payee1", "desc1", -5000, "amount", false), "5000");
+        assert_eq!(get_field_value("payee1", "desc1", -5000, "amount", true), "50.00");
+        assert_eq!(get_field_value("payee1", "desc1", 5, "amount", true), "0.05");
+    }
+
+    /// Whether a stored amount rule matches a purchase of `cents`, in preview and on import.
+    fn amount_rule_matches(match_type: &str, pattern: &str, cents: i64) -> bool {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        run_migrations(&conn).unwrap();
+        seed_test_data(&conn).unwrap();
+        conn.execute("DELETE FROM transactions", []).unwrap();
+        conn.execute(
+            "INSERT INTO categorization_rules
+             (id, name, match_field, match_type, pattern, category_id, created_at, updated_at)
+             VALUES ('r1', 'r', 'amount', ?1, ?2, (SELECT id FROM categories LIMIT 1), 't', 't')",
+            params![match_type, pattern],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO transactions (id, account_id, date, amount, kind, payee, created_at, updated_at)
+             VALUES ('t1', (SELECT id FROM accounts LIMIT 1), '2024-01-01', ?1, 'expense', 'x', 't', 't')",
+            [cents],
+        )
+        .unwrap();
+
+        let previewed = !test_rule_inner(&conn, "amount", match_type, pattern).unwrap().is_empty();
+        let applied = apply_rules_to_transactions(&conn, &["t1".to_string()]).unwrap() == 1;
+        assert_eq!(previewed, applied, "{match_type} {pattern} {cents}");
+        applied
+    }
+
+    fn store(match_type: &str, typed: &str) -> String {
+        pattern_to_store(None, "amount", match_type, typed).unwrap()
+    }
+
+    #[test]
+    fn amount_patterns_are_dollars_as_typed() {
+        for typed in ["12", "12.00", "$12", "$ 12.00", " 012.0 "] {
+            assert!(amount_rule_matches("exact", &store("exact", typed), 1200), "{typed}");
+            assert!(amount_rule_matches("exact", &store("exact", typed), -1200), "{typed}");
+            assert!(!amount_rule_matches("exact", &store("exact", typed), 12), "{typed}");
+            assert!(!amount_rule_matches("exact", &store("exact", typed), 120000), "{typed}");
+        }
+        assert!(amount_rule_matches("exact", &store("exact", "$1,200.50"), 120050));
+        assert!(amount_rule_matches("exact", &store("exact", ".5"), 50));
+
+        assert!(amount_rule_matches("contains", &store("contains", "12"), 11250));
+        assert!(!amount_rule_matches("contains", &store("contains", "12"), 100200));
+        assert!(amount_rule_matches("starts_with", &store("starts_with", "$1,200"), 120099));
+        assert!(!amount_rule_matches("starts_with", &store("starts_with", "12"), 512));
+        assert!(amount_rule_matches("ends_with", &store("ends_with", ".99"), 499));
+        assert!(!amount_rule_matches("ends_with", &store("ends_with", ".99"), 9900));
+        assert!(amount_rule_matches("regex", &store("regex", r"^12\.\d\d$"), 1234));
+        assert!(!amount_rule_matches("regex", &store("regex", r"^12\.\d\d$"), 121234));
+    }
+
+    #[test]
+    fn older_amount_rules_keep_matching_cents() {
+        assert!(amount_rule_matches("exact", "1200", 1200));
+        assert!(!amount_rule_matches("exact", "1200", 120000));
+        assert!(amount_rule_matches("contains", "99", 9900));
+        assert!(amount_rule_matches("starts_with", "12", 1200));
+        assert!(amount_rule_matches("ends_with", "00", 500));
+        assert!(amount_rule_matches("regex", r"^12\d\d$", 1200));
+    }
+
+    #[test]
+    fn older_amount_rules_that_could_not_match_are_read_as_dollars() {
+        assert!(amount_rule_matches("exact", "12.00", 1200));
+        assert!(amount_rule_matches("exact", "$1,200.50", 120050));
+        assert!(!amount_rule_matches("contains", "1,2", 1200));
+        assert!(!amount_rule_matches("exact", "twelve", 1200));
+    }
+
+    #[test]
+    fn amount_pattern_must_be_a_number() {
+        for typed in ["twelve", "$", ".", "12,50", "1.234", "-12", "12 usd"] {
+            for match_type in ["contains", "starts_with", "ends_with", "exact"] {
+                assert!(pattern_to_store(None, "amount", match_type, typed).is_err(), "{match_type} {typed}");
+            }
+        }
+        assert!(pattern_to_store(None, "amount", "regex", "[invalid").is_err());
+        assert_eq!(pattern_to_store(None, "payee", "exact", "12,50").unwrap(), "12,50");
+    }
+
+    #[test]
+    fn saving_an_unchanged_pattern_keeps_what_it_matches() {
+        let old = CategorizationRule {
+            id: "r1".into(),
+            name: "r".into(),
+            match_field: "amount".into(),
+            match_type: "exact".into(),
+            pattern: "1200".into(),
+            category_id: "c".into(),
+            priority: 0,
+            is_active: true,
+            apply_count: 0,
+            created_at: "t".into(),
+            updated_at: "t".into(),
+        };
+        let save = |match_type, pattern| pattern_to_store(Some(&old), "amount", match_type, pattern).unwrap();
+        assert_eq!(save("exact", "1200"), "1200");
+        assert_eq!(save("exact", "12.00"), "$12.00");
+        assert_eq!(save("contains", "1200"), "$1200");
     }
 
     #[test]
