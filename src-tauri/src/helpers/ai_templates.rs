@@ -1,3 +1,4 @@
+use crate::helpers::ai_entities::contains_word;
 use crate::models::ai_search::{SearchIntent, CardType, ExtractedEntities, IntentMatch};
 
 /// A keyword-scored intent template. Instead of requiring exact phrase matches,
@@ -202,11 +203,25 @@ const TEMPLATES: &[Template] = &[
 pub fn detect_intent(query: &str, entities: &ExtractedEntities) -> Option<(IntentMatch, CardType)> {
     let normalized = query.trim().to_lowercase().replace('?', "");
 
+    // "vs" is inside "CVS"
+    let has = |keyword: &str| match keyword {
+        "vs" => contains_word(&normalized, keyword),
+        _ => normalized.contains(keyword),
+    };
+    // A merchant stands in for the category: "how much did I spend at Aldi".
+    let asks_spend = ["how much", "spend", "spent", "pay", "paid", "cost", "total"]
+        .iter()
+        .any(|w| contains_word(&normalized, w))
+        && !["pay me", "paid me"].iter().any(|w| contains_word(&normalized, w));
+
     let mut best: Option<(&Template, u16)> = None;
 
     for template in TEMPLATES {
         // Check entity requirements
-        if template.requires_category && entities.category_name.is_none() {
+        let by_merchant = template.intent == SearchIntent::SpendingByCategory
+            && entities.merchant.is_some()
+            && asks_spend;
+        if template.requires_category && entities.category_name.is_none() && !by_merchant {
             continue;
         }
         if template.requires_merchant && entities.merchant.is_none() {
@@ -218,13 +233,13 @@ pub fn detect_intent(query: &str, entities: &ExtractedEntities) -> Option<(Inten
         let mut anti_hit = false;
 
         for (keyword, weight) in template.keywords {
-            if normalized.contains(keyword) {
+            if has(keyword) {
                 score += *weight as u16;
             }
         }
 
         for anti in template.anti_keywords {
-            if normalized.contains(anti) {
+            if has(anti) {
                 anti_hit = true;
                 break;
             }
@@ -251,9 +266,14 @@ pub fn detect_intent(query: &str, entities: &ExtractedEntities) -> Option<(Inten
 
     let (template, _) = best?;
 
+    let intent = match template.intent {
+        SearchIntent::SpendingByCategory if entities.category_name.is_none() => SearchIntent::SpendingTotal,
+        ref intent => intent.clone(),
+    };
+
     Some((
         IntentMatch {
-            intent: template.intent.clone(),
+            intent,
             confidence: 1.0,
             entities: entities.clone(),
         },
