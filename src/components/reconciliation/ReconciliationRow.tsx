@@ -10,7 +10,8 @@ interface Props {
 }
 
 export function ReconciliationRow({ item, onToggle }: Props) {
-  const isIncome = item.kind === 'income';
+  // Expenses are stored positive; income and transfer legs already carry their sign.
+  const signed = item.kind === 'expense' ? -item.amount : item.amount;
 
   return (
     <div className={styles.row}>
@@ -24,8 +25,8 @@ export function ReconciliationRow({ item, onToggle }: Props) {
       <span className={styles.date}>{formatDate(item.date)}</span>
       <span className={styles.payee}>{item.payee || '(no payee)'}</span>
       <span className={styles.kind}>{item.kind}</span>
-      <span className={cx(styles.amount, isIncome ? styles.income : styles.expense)}>
-        {isIncome ? '' : '-'}{formatCurrency(item.amount)}
+      <span className={cx(styles.amount, signed >= 0 ? styles.income : styles.expense)}>
+        {formatCurrency(signed)}
       </span>
     </div>
   );

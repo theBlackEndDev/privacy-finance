@@ -25,7 +25,7 @@ export function RecurringForm({ initial, onSubmit, onCancel }: RecurringFormProp
   const { accounts } = useAccounts();
   const { categories } = useCategories();
 
-  const [accountId, setAccountId] = useState(initial?.accountId ?? accounts[0]?.id ?? '');
+  const [chosenAccountId, setAccountId] = useState(initial?.accountId ?? '');
   const [payee, setPayee] = useState(initial?.payee ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [amount, setAmount] = useState(initial ? (initial.amount / 100).toFixed(2) : '');
@@ -39,6 +39,7 @@ export function RecurringForm({ initial, onSubmit, onCancel }: RecurringFormProp
   const [isDebt, setIsDebt] = useState(initial?.isDebt ?? false);
 
   const activeAccounts = accounts.filter((a) => !a.isArchived);
+  const accountId = chosenAccountId || (activeAccounts[0]?.id ?? '');
   const filteredCategories = categories.filter((c) => c.type === (kind === 'income' ? 'income' : 'expense'));
 
   function handleSubmit(e: React.FormEvent) {
@@ -52,11 +53,11 @@ export function RecurringForm({ initial, onSubmit, onCancel }: RecurringFormProp
       description: description || undefined,
       amount: cents,
       kind,
-      categoryId: kind !== 'transfer' && categoryId ? categoryId : undefined,
-      transferToAccountId: kind === 'transfer' && transferToAccountId ? transferToAccountId : undefined,
+      categoryId: kind !== 'transfer' && categoryId ? categoryId : null,
+      transferToAccountId: kind === 'transfer' && transferToAccountId ? transferToAccountId : null,
       frequency,
       startDate,
-      endDate: endDate || undefined,
+      endDate: endDate || null,
       autoPost,
       isDebt: kind !== 'income' && isDebt,
     });

@@ -91,11 +91,17 @@ export function TransactionEditModal({ transaction: t, categories, onSaved, onCl
         <div className={styles.row}>
           <div>
             <label className={styles.selectLabel}>Kind</label>
-            <select className={styles.select} value={kind}
+            <select className={styles.select} value={kind} disabled={t.kind === 'transfer'}
+              aria-label="Kind"
               onChange={(e) => setKind(e.target.value as Transaction['kind'])}>
-              <option value="expense">Expense</option>
-              <option value="income">Income</option>
-              <option value="transfer">Transfer</option>
+              {t.kind === 'transfer' ? (
+                <option value="transfer">Transfer</option>
+              ) : (
+                <>
+                  <option value="expense">Expense</option>
+                  <option value="income">Income</option>
+                </>
+              )}
             </select>
           </div>
 

@@ -67,6 +67,14 @@ pub fn create_category(input: CreateCategoryInput, state: State<DbState>) -> App
 #[tauri::command]
 pub fn update_category(id: String, input: UpdateCategoryInput, state: State<DbState>) -> AppResult<Category> {
     let conn = state.write_conn.lock().unwrap();
+    update_category_inner(&conn, id, input)
+}
+
+pub(crate) fn update_category_inner(
+    conn: &rusqlite::Connection,
+    id: String,
+    input: UpdateCategoryInput,
+) -> AppResult<Category> {
     let now = now_utc();
 
     let current = conn.query_row(
@@ -94,15 +102,13 @@ pub fn update_category(id: String, input: UpdateCategoryInput, state: State<DbSt
         None => current.6,    // not provided — keep current
     };
 
+
     conn.execute(
         "UPDATE categories SET name=?1, color=?2, icon=?3, type=?4, sort_order=?5, is_archived=?6, group_id=?7, updated_at=?8 WHERE id=?9",
         rusqlite::params![name, color, icon, category_type, sort, archived, group_id, now, id],
     )?;
 
-    drop(conn);
-
-    let read = state.read_conn.lock().unwrap();
-    let (created_at, group_name): (String, Option<String>) = read.query_row(
+    let (created_at, group_name): (String, Option<String>) = conn.query_row(
         "SELECT c.created_at, cg.name FROM categories c LEFT JOIN category_groups cg ON c.group_id = cg.id WHERE c.id = ?1",
         [&id], |r| Ok((r.get(0)?, r.get(1)?))
     ).map_err(|_| AppError::NotFound(format!("category {id}")))?;
@@ -140,3 +146,27 @@ pub fn delete_category(id: String, state: State<DbState>) -> AppResult<()> {
     Ok(())
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::migrations::run_migrations;
+    use rusqlite::Connection;
+    use serde_json::json;
+
+    #[test]
+    fn group_id_null_clears_and_missing_keeps() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        let (id, group): (String, String) = conn.query_row(
+            "SELECT id, group_id FROM categories WHERE name = 'Food'", [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        ).unwrap();
+        let update = |input| {
+            update_category_inner(&conn, id.clone(), serde_json::from_value(input).unwrap()).unwrap()
+        };
+
+        assert_eq!(update(json!({"name": "Meals"})).group_id, Some(group));
+        assert_eq!(update(json!({"groupId": null})).group_id, None);
+    }
+}

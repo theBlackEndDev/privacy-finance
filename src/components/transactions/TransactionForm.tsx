@@ -15,10 +15,15 @@ interface TransactionFormProps {
   focusRef?: React.RefObject<HTMLInputElement | null>;
 }
 
-type Kind = 'income' | 'expense' | 'transfer';
+type Kind = 'income' | 'expense';
 
 export function TransactionForm({ accounts, categories, defaultAccountId, onSaved, focusRef }: TransactionFormProps) {
-  const [accountId, setAccountId] = useState(defaultAccountId ?? accounts[0]?.id ?? '');
+  const [chosenAccountId, setAccountId] = useState(defaultAccountId ?? '');
+  // Fall back to the first active account, including when accounts load after mount.
+  const activeAccounts = accounts.filter((a) => !a.isArchived);
+  const accountId = activeAccounts.some((a) => a.id === chosenAccountId)
+    ? chosenAccountId
+    : activeAccounts[0]?.id ?? '';
   const [date, setDate] = useState(todayISO());
   const [payee, setPayee] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -89,7 +94,7 @@ export function TransactionForm({ accounts, categories, defaultAccountId, onSave
       <div className={styles.field}>
         <label htmlFor="txn-account" className={styles.label}>Account</label>
         <select id="txn-account" className={styles.select} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-          {accounts.filter(a => !a.isArchived).map((a) => (
+          {activeAccounts.map((a) => (
             <option key={a.id} value={a.id}>{a.name}</option>
           ))}
         </select>
@@ -130,7 +135,7 @@ export function TransactionForm({ accounts, categories, defaultAccountId, onSave
       <div className={styles.field}>
         <span className={styles.label} id="txn-kind-label">Kind</span>
         <div className={styles.kindToggle} role="group" aria-labelledby="txn-kind-label" data-testid="tx-kind-select">
-          {(['income', 'expense', 'transfer'] as Kind[]).map((k) => (
+          {(['income', 'expense'] as Kind[]).map((k) => (
             <button
               key={k}
               type="button"
@@ -139,24 +144,22 @@ export function TransactionForm({ accounts, categories, defaultAccountId, onSave
               aria-pressed={kind === k}
               aria-label={k}
             >
-              {k === 'income' ? '+' : k === 'expense' ? '\u2212' : '\u21C5'}
+              {k === 'income' ? '+' : '\u2212'}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Category (hidden for transfer) */}
-      {kind !== 'transfer' && (
-        <div className={styles.field}>
-          <label htmlFor="txn-category" className={styles.label}>Category</label>
-          <select id="txn-category" className={styles.select} value={categoryId} data-testid="tx-category-select" onChange={(e) => setCategoryId(e.target.value)}>
-            <option value="">None</option>
-            {filteredCategories.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-        </div>
-      )}
+      {/* Category */}
+      <div className={styles.field}>
+        <label htmlFor="txn-category" className={styles.label}>Category</label>
+        <select id="txn-category" className={styles.select} value={categoryId} data-testid="tx-category-select" onChange={(e) => setCategoryId(e.target.value)}>
+          <option value="">None</option>
+          {filteredCategories.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+      </div>
 
       {/* Amount */}
       <div className={styles.field}>

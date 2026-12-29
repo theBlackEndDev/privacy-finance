@@ -134,18 +134,45 @@ pub fn update_account(id: String, input: UpdateAccountInput, state: State<DbStat
 #[tauri::command]
 pub fn delete_account(id: String, state: State<DbState>) -> AppResult<()> {
     let conn = state.write_conn.lock().unwrap();
+    delete_account_inner(&conn, &id)
+}
 
+pub(crate) fn delete_account_inner(conn: &rusqlite::Connection, id: &str) -> AppResult<()> {
     // Check account exists
     let exists: bool = conn.query_row(
-        "SELECT COUNT(*) FROM accounts WHERE id = ?1", [&id], |r| r.get::<_, i64>(0)
+        "SELECT COUNT(*) FROM accounts WHERE id = ?1", [id], |r| r.get::<_, i64>(0)
     ).map(|c| c > 0).unwrap_or(false);
 
     if !exists {
         return Err(AppError::NotFound(format!("account {id}")));
     }
 
+    // ON DELETE SET NULL would silently break a recurring transfer into this account.
+    let pays_into: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM recurring_transactions
+         WHERE kind = 'transfer' AND is_active = 1 AND transfer_to_account_id = ?1)",
+        [id],
+        |r| r.get(0),
+    )?;
+    if pays_into {
+        return Err(AppError::Validation(
+            "Cannot delete account: an active recurring transfer pays into it. Delete or pause that transfer first".to_string(),
+        ));
+    }
+
+    let used_by_recurring: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM recurring_transactions WHERE account_id = ?1)",
+        [id],
+        |r| r.get(0),
+    )?;
+    if used_by_recurring {
+        return Err(AppError::Validation(
+            "Cannot delete account used by recurring transactions. Delete them or move them to another account first".to_string(),
+        ));
+    }
+
     // ON DELETE RESTRICT on transactions.account_id means SQLite will error if transactions exist
-    conn.execute("DELETE FROM accounts WHERE id = ?1", [&id])
+    conn.execute("DELETE FROM accounts WHERE id = ?1", [id])
         .map_err(|e| {
             if e.to_string().contains("FOREIGN KEY") {
                 AppError::Validation("Cannot delete account with existing transactions".to_string())
@@ -155,4 +182,42 @@ pub fn delete_account(id: String, state: State<DbState>) -> AppResult<()> {
         })?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::migrations::{run_migrations, seed_test_data};
+    use rusqlite::Connection;
+
+    #[test]
+    fn delete_account_refuses_accounts_used_by_recurring() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        run_migrations(&conn).unwrap();
+        seed_test_data(&conn).unwrap();
+        for id in ["src", "dst"] {
+            conn.execute(
+                "INSERT INTO accounts (id, name, type, created_at, updated_at)
+                 VALUES (?1, ?1, 'checking', '', '')",
+                [id],
+            ).unwrap();
+        }
+        conn.execute(
+            "INSERT INTO recurring_transactions (id, account_id, amount, kind, transfer_to_account_id,
+                 frequency, start_date, next_date, created_at, updated_at)
+             VALUES ('r', 'src', 100, 'transfer', 'dst', 'monthly', '2026-01-01', '2026-01-01', '', '')",
+            [],
+        ).unwrap();
+
+        let message = |id: &str| match delete_account_inner(&conn, id) {
+            Err(AppError::Validation(m)) => m,
+            other => panic!("expected validation error, got {other:?}"),
+        };
+        assert!(message("dst").contains("recurring transfer pays into it"));
+        assert!(message("src").contains("used by recurring"));
+
+        conn.execute("UPDATE recurring_transactions SET is_active = 0", []).unwrap();
+        delete_account_inner(&conn, "dst").unwrap();
+    }
 }

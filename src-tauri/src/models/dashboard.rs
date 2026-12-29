@@ -25,6 +25,7 @@ pub struct AccountBalance {
     pub account_name: String,
     pub account_type: String,
     pub balance: i64,  // cents
+    pub is_archived: bool,
 }
 
 #[derive(Debug, Serialize)]
