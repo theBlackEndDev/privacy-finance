@@ -22,8 +22,8 @@ export function RulesPage() {
   const { categories } = useCategories();
   const toast = useToast();
 
+  // Only the first load shows the spinner: it would unmount the list and lose keyboard focus.
   const fetchRules = useCallback(async () => {
-    setLoading(true);
     try {
       const data = await rulesApi.getAll();
       setRules(data);

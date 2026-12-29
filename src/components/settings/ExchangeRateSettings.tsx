@@ -1,8 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { ExchangeRate } from '../../types';
 import { exchangeRatesApi } from '../../api/exchange_rates';
 import { todayISO } from '../../utils/formatDate';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import styles from './ExchangeRateSettings.module.css';
 
 export function ExchangeRateSettings() {
@@ -12,6 +15,7 @@ export function ExchangeRateSettings() {
   const [rate, setRate] = useState('');
   const [date, setDate] = useState(todayISO());
   const [error, setError] = useState('');
+  const id = useId();
 
   useEffect(() => {
     exchangeRatesApi.getAll().then(setRates).catch((err) => setError(String(err)));
@@ -43,14 +47,16 @@ export function ExchangeRateSettings() {
     }
   }
 
-  async function handleDelete(id: string) {
-    try {
-      await exchangeRatesApi.delete(id);
-      setRates((prev) => prev.filter((r) => r.id !== id));
-    } catch (err) {
-      setError(String(err));
-    }
-  }
+  const deleteFlow = useConfirmDelete<ExchangeRate>({
+    onConfirm: async (target) => {
+      try {
+        await exchangeRatesApi.delete(target.id);
+        setRates((prev) => prev.filter((r) => r.id !== target.id));
+      } catch (err) {
+        setError(String(err));
+      }
+    },
+  });
 
   return (
     <div className={styles.section}>
@@ -63,8 +69,9 @@ export function ExchangeRateSettings() {
 
       <div className={styles.form}>
         <div className={styles.fieldGroup}>
-          <label className={styles.label}>From</label>
+          <label className={styles.label} htmlFor={`${id}-from`}>From</label>
           <input
+            id={`${id}-from`}
             className={styles.input}
             value={fromCurrency}
             onChange={(e) => setFromCurrency(e.target.value)}
@@ -73,8 +80,9 @@ export function ExchangeRateSettings() {
           />
         </div>
         <div className={styles.fieldGroup}>
-          <label className={styles.label}>To</label>
+          <label className={styles.label} htmlFor={`${id}-to`}>To</label>
           <input
+            id={`${id}-to`}
             className={styles.input}
             value={toCurrency}
             onChange={(e) => setToCurrency(e.target.value)}
@@ -83,8 +91,9 @@ export function ExchangeRateSettings() {
           />
         </div>
         <div className={styles.fieldGroup}>
-          <label className={styles.label}>Rate</label>
+          <label className={styles.label} htmlFor={`${id}-rate`}>Rate</label>
           <input
+            id={`${id}-rate`}
             className={styles.input}
             type="number"
             step="0.0001"
@@ -94,8 +103,9 @@ export function ExchangeRateSettings() {
           />
         </div>
         <div className={styles.fieldGroup}>
-          <label className={styles.label}>Date</label>
+          <label className={styles.label} htmlFor={`${id}-date`}>Date</label>
           <input
+            id={`${id}-date`}
             className={styles.input}
             type="date"
             value={date}
@@ -118,14 +128,27 @@ export function ExchangeRateSettings() {
               <span className={styles.rateDate}>{r.date}</span>
               <button
                 className={styles.deleteBtn}
-                onClick={() => handleDelete(r.id)}
+                onClick={() => deleteFlow.request(r)}
                 title="Delete rate"
+                aria-label={`Delete rate ${r.fromCurrency}/${r.toCurrency} on ${r.date}`}
               >
                 x
               </button>
             </div>
           ))}
         </div>
+      )}
+
+      {/* Portal: keeps the dialog outside whatever contains this section. */}
+      {deleteFlow.pending && createPortal(
+        <ConfirmDialog
+          title="Delete Rate"
+          message={`Delete the ${deleteFlow.pending.fromCurrency}/${deleteFlow.pending.toCurrency} rate of ${deleteFlow.pending.date}? This cannot be undone.`}
+          confirmLabel="Delete"
+          onConfirm={deleteFlow.confirm}
+          onCancel={deleteFlow.cancel}
+        />,
+        document.body,
       )}
     </div>
   );

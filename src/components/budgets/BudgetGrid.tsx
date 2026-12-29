@@ -121,11 +121,13 @@ export function BudgetGrid({ items, summary, onUpdateBudgeted, onToggleRollover,
                   className={styles.groupHeader}
                   role="row"
                   onClick={() => toggleGroup(group.groupId)}
-                  aria-expanded={!isCollapsed}
                 >
                   <span className={styles.groupHeaderName} role="cell">
-                    <span className={isCollapsed ? styles.chevronCollapsed : styles.chevronExpanded}>▼</span>
-                    {group.groupName}
+                    {/* No onClick: the click bubbles to the row. */}
+                    <button type="button" className={styles.groupToggle} aria-expanded={!isCollapsed}>
+                      <span className={isCollapsed ? styles.chevronCollapsed : styles.chevronExpanded} aria-hidden="true">▼</span>
+                      {group.groupName}
+                    </button>
                   </span>
                   <span className={styles.groupSubtotal} role="cell">{formatCurrency(group.budgeted)}</span>
                   <span className={styles.groupSubtotal} role="cell">{formatCurrency(group.spent)}</span>
@@ -151,6 +153,7 @@ export function BudgetGrid({ items, summary, onUpdateBudgeted, onToggleRollover,
               row={row}
               onUpdateBudgeted={onUpdateBudgeted}
               onToggleRollover={onToggleRollover}
+              onSelect={onSelectCategory}
             />
           ))
         )}

@@ -1,7 +1,10 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Category, CreateSplitInput, TransactionSplit } from '../../types';
 import { splitsApi } from '../../api/splits';
 import { formatCurrency, parseCurrency } from '../../utils/formatCurrency';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import styles from './SplitEditor.module.css';
 
 interface SplitEditorProps {
@@ -85,21 +88,23 @@ export function SplitEditor({ transactionId, parentAmount, categories, onSaved }
     }
   }
 
-  async function handleRemoveSplits() {
-    try {
-      await splitsApi.delete(transactionId);
-      onSaved();
-    } catch (err) {
-      setError(String(err));
-    }
-  }
+  const removeFlow = useConfirmDelete<string>({
+    onConfirm: async (id) => {
+      try {
+        await splitsApi.delete(id);
+        onSaved();
+      } catch (err) {
+        setError(String(err));
+      }
+    },
+  });
 
   return (
     <div className={styles.editor}>
       <div className={styles.header}>
         <span>Split Transaction</span>
         {existing && (
-          <button className={styles.removeBtn} onClick={handleRemoveSplits} type="button" title="Remove all splits">
+          <button className={styles.removeBtn} onClick={() => removeFlow.request(transactionId)} type="button" title="Remove all splits">
             Remove Splits
           </button>
         )}
@@ -109,6 +114,7 @@ export function SplitEditor({ transactionId, parentAmount, categories, onSaved }
         <div key={i} className={styles.splitRow} role="group" aria-label={`Split row ${i + 1}`}>
           <select
             className={styles.select}
+            aria-label={`Category for split ${i + 1}`}
             value={row.categoryId}
             onChange={(e) => updateRow(i, 'categoryId', e.target.value)}
           >
@@ -120,6 +126,7 @@ export function SplitEditor({ transactionId, parentAmount, categories, onSaved }
 
           <input
             className={styles.amountInput}
+            aria-label={`Amount for split ${i + 1}`}
             value={row.amount}
             onChange={(e) => updateRow(i, 'amount', e.target.value)}
             placeholder="0.00"
@@ -127,6 +134,7 @@ export function SplitEditor({ transactionId, parentAmount, categories, onSaved }
 
           <input
             className={styles.descInput}
+            aria-label={`Description for split ${i + 1}`}
             value={row.description}
             onChange={(e) => updateRow(i, 'description', e.target.value)}
             placeholder="Description..."
@@ -137,6 +145,7 @@ export function SplitEditor({ transactionId, parentAmount, categories, onSaved }
             onClick={() => removeRow(i)}
             type="button"
             disabled={rows.length <= 1}
+            aria-label={`Remove split ${i + 1}`}
           >
             &times;
           </button>
@@ -162,6 +171,18 @@ export function SplitEditor({ transactionId, parentAmount, categories, onSaved }
       </div>
 
       {error && <p style={{ color: 'var(--color-expense)', fontSize: 12 }}>{error}</p>}
+
+      {/* Portal: this editor sits inside a form, which the dialog buttons would submit. */}
+      {removeFlow.pending && createPortal(
+        <ConfirmDialog
+          title="Remove Splits"
+          message="Remove all splits from this transaction? This cannot be undone."
+          confirmLabel="Remove"
+          onConfirm={removeFlow.confirm}
+          onCancel={removeFlow.cancel}
+        />,
+        document.body,
+      )}
     </div>
   );
 }
