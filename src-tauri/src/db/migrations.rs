@@ -25,6 +25,8 @@ pub fn reset_all_data(conn: &Connection) -> AppResult<()> {
         DELETE FROM accounts;
         DELETE FROM exchange_rates;
         DELETE FROM settings;
+        -- The search index keeps deleted words until it is rebuilt.
+        INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild');
     ")?;
     seed_defaults(&tx)?;
     seed_category_groups(&tx)?;
