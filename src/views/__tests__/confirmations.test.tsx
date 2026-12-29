@@ -5,8 +5,23 @@ import { RulesPage } from '../RulesPage';
 import { RecurringPage } from '../RecurringPage';
 import { ImportResultStep } from '../../components/import/ImportResultStep';
 import { ToastProvider } from '../../components/ui/Toast';
+import { ExchangeRateSettings } from '../../components/settings/ExchangeRateSettings';
+import { SplitEditor } from '../../components/splits/SplitEditor';
 
-const mocks = vi.hoisted(() => ({ deleteRule: vi.fn(), deleteRecurring: vi.fn(), rollback: vi.fn() }));
+const mocks = vi.hoisted(() => ({ deleteRule: vi.fn(), deleteRecurring: vi.fn(), rollback: vi.fn(), deleteRate: vi.fn(), deleteSplits: vi.fn() }));
+
+vi.mock('../../api/exchange_rates', () => ({
+  exchangeRatesApi: {
+    getAll: () => Promise.resolve([{ id: 'e1', fromCurrency: 'USD', toCurrency: 'EUR', rate: 0.9, date: '2026-01-02' }]),
+    delete: mocks.deleteRate,
+  },
+}));
+vi.mock('../../api/splits', () => ({
+  splitsApi: {
+    getAll: () => Promise.resolve([{ categoryId: 'c1', amount: 100, description: '' }]),
+    delete: mocks.deleteSplits,
+  },
+}));
 
 vi.mock('../../api/rules', () => ({
   rulesApi: {
@@ -35,7 +50,7 @@ const cases = [
   {
     what: 'deleting a recurring item',
     ui: <RecurringPage />,
-    trigger: '✕',
+    trigger: 'Delete Rent',
     confirm: 'Delete',
     api: mocks.deleteRecurring,
     arg: 'x1',
@@ -48,6 +63,22 @@ const cases = [
     confirm: 'Remove Transactions',
     api: mocks.rollback,
     arg: 'b1',
+  },
+  {
+    what: 'deleting an exchange rate',
+    ui: <ExchangeRateSettings />,
+    trigger: 'Delete rate USD/EUR on 2026-01-02',
+    confirm: 'Delete',
+    api: mocks.deleteRate,
+    arg: 'e1',
+  },
+  {
+    what: 'removing splits',
+    ui: <SplitEditor transactionId="t1" parentAmount={100} categories={[]} onSaved={() => {}} />,
+    trigger: 'Remove Splits',
+    confirm: 'Remove',
+    api: mocks.deleteSplits,
+    arg: 't1',
   },
 ];
 
@@ -68,5 +99,22 @@ describe.each(cases)('$what', ({ ui, trigger, confirm, api, arg }) => {
     expect(screen.getByTestId('confirm-yes')).toHaveTextContent(confirm);
     await userEvent.click(screen.getByTestId('confirm-yes'));
     expect(api).toHaveBeenCalledExactlyOnceWith(arg);
+  });
+});
+
+describe('removing splits inside the transaction form', () => {
+  it('does not submit the form from the dialog buttons', async () => {
+    const onSubmit = vi.fn((e: React.FormEvent) => e.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <SplitEditor transactionId="t1" parentAmount={100} categories={[]} onSaved={() => {}} />
+      </form>,
+    );
+    const trigger = await screen.findByRole('button', { name: 'Remove Splits' });
+    for (const answer of ['confirm-no', 'confirm-yes']) {
+      await userEvent.click(trigger);
+      await userEvent.click(screen.getByTestId(answer));
+    }
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

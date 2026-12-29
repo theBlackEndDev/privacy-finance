@@ -47,5 +47,4 @@
 .accountType {
   font-size: 12px;
   color: var(--text-muted);
-  text-transform: capitalize;
 }

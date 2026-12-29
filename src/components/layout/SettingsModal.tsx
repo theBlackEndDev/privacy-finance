@@ -90,8 +90,8 @@ export function SettingsModal({ onClose }: Props) {
 
         {/* Currency */}
         <div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 500 }}>Currency Symbol</div>
-          <select style={selectStyle} value={currencySymbol} onChange={e => setCurrencySymbol(e.target.value)} data-testid="settings-currency">
+          <label htmlFor="settings-currency" style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 500 }}>Currency Symbol</label>
+          <select id="settings-currency" style={selectStyle} value={currencySymbol} onChange={e => setCurrencySymbol(e.target.value)} data-testid="settings-currency">
             <option value="$">$ — US Dollar</option>
             <option value="€">€ — Euro</option>
             <option value="£">£ — British Pound</option>
@@ -106,8 +106,8 @@ export function SettingsModal({ onClose }: Props) {
 
         {/* Date format */}
         <div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 500 }}>Date Display Format</div>
-          <select style={selectStyle} value={dateFormat} onChange={e => setDateFormat(e.target.value)} data-testid="settings-date-format">
+          <label htmlFor="settings-date-format" style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 500 }}>Date Display Format</label>
+          <select id="settings-date-format" style={selectStyle} value={dateFormat} onChange={e => setDateFormat(e.target.value)} data-testid="settings-date-format">
             <option value="MMM D">Jan 5</option>
             <option value="MMM D, YYYY">Jan 5, 2024</option>
             <option value="MM/DD/YYYY">01/05/2024</option>

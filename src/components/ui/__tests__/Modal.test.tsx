@@ -1,3 +1,4 @@
+import { StrictMode, useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,7 +13,33 @@ function twoDialogs(closeLower: () => void, closeTop: () => void) {
   );
 }
 
+function WithOpener({ autoFocus }: { autoFocus: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>open</button>
+      {open && (
+        <Modal title="Form" onClose={() => setOpen(false)}>
+          <input aria-label="name" autoFocus={autoFocus} />
+        </Modal>
+      )}
+    </>
+  );
+}
+
 describe('Modal', () => {
+  it.each([
+    ['the autoFocus field', true],
+    ['the dialog', false],
+  ])('focuses %s on open and returns focus on close', async (_, autoFocus) => {
+    render(<WithOpener autoFocus={autoFocus} />, { wrapper: StrictMode });
+    await userEvent.click(screen.getByText('open'));
+    expect(autoFocus ? screen.getByLabelText('name') : screen.getByRole('dialog')).toHaveFocus();
+
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByText('open')).toHaveFocus();
+  });
+
   it('closes only the top dialog on Escape, even after the lower one re-renders', () => {
     const closeLower = vi.fn();
     const closeTop = vi.fn();

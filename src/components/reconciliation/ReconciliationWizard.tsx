@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ReconciliationSummary } from '../../types';
 import { reconciliationApi } from '../../api/reconciliation';
-import { formatCurrency, parseCurrency, INVALID_AMOUNT } from '../../utils/formatCurrency';
+import { formatCurrency, parseCurrency, getCurrencySymbol, INVALID_AMOUNT } from '../../utils/formatCurrency';
 import { todayISO } from '../../utils/formatDate';
 import { ReconciliationRow } from './ReconciliationRow';
 import { Button } from '../ui/Button';
@@ -118,8 +118,9 @@ export function ReconciliationWizard({ accountId, accountName, onClose }: Props)
         <>
           <div className={styles.formRow}>
             <div className={styles.fieldGroup}>
-              <div className={styles.label}>Statement Date</div>
+              <label className={styles.label} htmlFor="recon-date">Statement Date</label>
               <input
+                id="recon-date"
                 type="date"
                 className={styles.input}
                 value={statementDate}
@@ -128,8 +129,9 @@ export function ReconciliationWizard({ accountId, accountName, onClose }: Props)
               />
             </div>
             <div className={styles.fieldGroup}>
-              <div className={styles.label}>Statement Balance ($)</div>
+              <label className={styles.label} htmlFor="recon-balance">Statement Balance ({getCurrencySymbol()})</label>
               <input
+                id="recon-balance"
                 type="text"
                 className={styles.input}
                 value={statementBalance}
