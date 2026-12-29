@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { formatDate, setDateFormat } from '../formatDate';
+import { formatDate, monthLabel, setDateFormat } from '../formatDate';
 
 describe('formatDate', () => {
   afterEach(() => setDateFormat('MMM D, YYYY'));
@@ -21,4 +21,9 @@ describe('formatDate', () => {
       expect(formatDate('2024-01-05')).toBe(expected);
     }
   });
+});
+
+it('monthLabel names the month', () => {
+  expect(monthLabel('2026-07')).toBe('Jul');
+  expect(monthLabel('2026-12')).toBe('Dec');
 });

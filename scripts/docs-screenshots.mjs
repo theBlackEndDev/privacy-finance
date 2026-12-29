@@ -4,7 +4,7 @@
 //   npm run docs:screenshots -- --skip-build
 //
 // The docs copy has its own app identifier, so it has its own database. Your real
-// data is never opened. macOS only (it crops pictures with sips).
+// data is never opened. macOS only, and it needs ImageMagick (`magick`) to crop pictures.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -44,9 +44,8 @@ try {
     await sleep(400);
     const file = join(IMAGES, `${name}.png`);
     writeFileSync(file, await screenshot());
-    const px = (n) => String(Math.round(n * box.scale));
-    execFileSync('sips', ['-c', px(box.h), px(box.w), '--cropOffset', px(box.y), px(box.x), file], { stdio: 'ignore' });
-    if (box.w * box.scale > 1600) execFileSync('sips', ['--resampleWidth', '1600', file], { stdio: 'ignore' });
+    const px = (n) => Math.round(n * box.scale);
+    execFileSync('magick', [file, '-crop', `${px(box.w)}x${px(box.h)}+${px(box.x)}+${px(box.y)}`, '+repage', '-resize', '1600x>', '-strip', file]);
     await run(`document.querySelectorAll('[data-ring]').forEach((e) => e.remove());`);
     console.log(`  ${name}.png`);
   }

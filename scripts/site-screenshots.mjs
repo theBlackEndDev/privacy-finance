@@ -302,8 +302,8 @@ try {
   await open('transactions');
   await open('dashboard');
   await includes('[data-testid=dashboard-month]', 'December 2026');
-  await sleep(2500);
-  assert.ok(await count('[data-testid=main-content] .recharts-sector') > 0, 'the dashboard ring is not drawn');
+  for (let i = 0; i < 40 && !(await count('[data-testid=main-content] .recharts-sector')); i++) await sleep(500);
+  assert.ok(await count('[data-testid=main-content] .recharts-sector') > 0, 'the dashboard ring is not drawn. Keep the app window visible.');
   await shot('privacyfinance-dashboard-dark');
 
   // A password on the made-up data, so Settings shows encryption turned on.

@@ -4,6 +4,7 @@ import {
 } from 'recharts';
 import { reportsApi } from '../../api/reports';
 import { formatCurrency } from '../../utils/formatCurrency';
+import { monthLabel } from '../../utils/formatDate';
 import { useReport } from './useReport';
 import { TICK_STYLE, TOOLTIP_STYLE, dollarTickFormatter } from './chartConfig';
 import styles from './NetWorthReport.module.css';
@@ -33,7 +34,7 @@ export function NetWorthReport({ startDate, endDate, onData }: Props) {
 
   const chartData = data.map((d) => {
     const point: Record<string, unknown> = {
-      month: d.month.slice(5),
+      month: monthLabel(d.month),
       total: d.total,
     };
     d.accounts.forEach((a) => {
