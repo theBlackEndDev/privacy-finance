@@ -8,8 +8,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = join(__dirname, '..');
 const isMac = process.platform === 'darwin';
 
-// tauri build --debug --no-bundle produces the binary here
-const appBinary = join(projectRoot, 'src-tauri/target/debug/tauri-app');
+// test:e2e:build puts the binary here. Its own target directory, so a build with
+// the real app identifier (and real database) can never be picked up.
+const appBinary = join(projectRoot, 'src-tauri/target/e2e/debug/tauri-app');
 
 // Linux: official tauri-driver (uses WebKitWebDriver under the hood)
 // macOS: tauri-webdriver (uses tauri-plugin-webdriver embedded in app)

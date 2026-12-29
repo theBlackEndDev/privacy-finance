@@ -1,32 +1,45 @@
 use std::sync::Mutex;
-use tauri::State;
+use chrono::NaiveDate;
+use tauri::{AppHandle, Manager, State};
 use crate::db::DbState;
 use crate::error::{AppError, AppResult};
 use crate::helpers::{ai_entities, ai_templates, ai_sql_builder, ai_result_formatter, ai_local_model, ai_router};
 use crate::helpers::ai_engine::Engine;
 use crate::models::ai_search::*;
-use crate::commands::ai_model::InferenceServerState;
+use crate::commands::ai_model::{run_blocking, InferenceServerState};
 
 /// Natural language search — user asks a question about their finances.
 /// Template matching first (instant), then the local model router as fallback (2-5s).
-/// Async command: runs on the thread pool so generation does not block the UI.
-#[tauri::command(async)]
-pub fn ai_search(
-    query: String,
-    state: State<DbState>,
-    inference_state: State<InferenceServerState>,
-    engine_state: State<Mutex<Option<Engine>>>,
+/// Generation takes seconds, so it runs on a blocking thread, not an async worker.
+#[tauri::command]
+pub async fn ai_search(query: String, app: AppHandle) -> AppResult<AISearchResult> {
+    run_blocking(move || {
+        run_search(
+            &query,
+            &app.state::<DbState>(),
+            &app.state::<InferenceServerState>().app_data_dir,
+            &app.state::<Mutex<Option<Engine>>>(),
+        )
+    })
+    .await
+}
+
+fn run_search(
+    query: &str,
+    state: &DbState,
+    app_data_dir: &std::path::PathBuf,
+    engine_state: &Mutex<Option<Engine>>,
 ) -> AppResult<AISearchResult> {
     let start = std::time::Instant::now();
 
     // ── Tiers 1 and payee fallback, under the read_conn lock ─────
     {
         let conn = state.read_conn.lock().unwrap();
-        let mut entities = ai_entities::extract_entities(&query, &conn);
+        let mut entities = ai_entities::extract_entities(query, &conn);
 
-        let matched = match ai_templates::detect_intent(&query, &entities) {
+        let matched = match ai_templates::detect_intent(query, &entities) {
             Some(m) => Some(m),
-            None => try_payee_fallback(&query, &mut entities, &conn),
+            None => try_payee_fallback(query, &mut entities, &conn),
         };
 
         if let Some((intent_match, card_type)) = matched {
@@ -36,12 +49,12 @@ pub fn ai_search(
         }
     } // read_conn released here
 
-    let model_status = ai_local_model::check_model_status(&inference_state.app_data_dir);
+    let model_status = ai_local_model::check_model_status(app_data_dir);
 
     // ── Model router (if installed): the model picks an intent, hand-written SQL answers ──
     if model_status.installed {
-        let model_path = ai_local_model::get_model_path(&inference_state.app_data_dir);
-        match route_with_model(&query, &model_path, &state, &engine_state) {
+        let model_path = ai_local_model::get_model_path(app_data_dir);
+        match route_with_model(query, &model_path, state, engine_state) {
             Ok(Some(intent_match)) => {
                 // D17: a model mapping is only a proposal; nothing runs until the user confirms.
                 let mut result = proposal_response(intent_match);
@@ -87,6 +100,21 @@ fn confirm_proposal(intent_match: IntentMatch, conn: &rusqlite::Connection) -> A
             }
         }
     }
+    let e = &intent_match.entities;
+    for period in [&e.date_period, &e.comparison_period].into_iter().flatten() {
+        let parse = |s: &str| {
+            NaiveDate::parse_from_str(s, "%Y-%m-%d")
+                .ok()
+                .filter(|_| s.len() == 10)
+                .ok_or_else(|| AppError::Validation(format!("invalid date: {s}")))
+        };
+        if parse(&period.start_date)? > parse(&period.end_date)? {
+            return Err(AppError::Validation(format!(
+                "date period ends before it starts: {} to {}",
+                period.start_date, period.end_date
+            )));
+        }
+    }
     let card_type = ai_router::card_type_for(&intent_match.intent);
     answer_from_match(
         intent_match, card_type, AnswerSource::ModelRouter, conn, std::time::Instant::now(),
@@ -126,7 +154,7 @@ fn answer_from_match(
     conn: &rusqlite::Connection,
     start: std::time::Instant,
 ) -> AppResult<AISearchResult> {
-    let queries = ai_sql_builder::build_query(&intent_match);
+    let queries = ai_sql_builder::build_query(&intent_match, conn)?;
     let (card_data, text_answer) = ai_result_formatter::execute_and_format(
         &queries, &intent_match, conn
     )?;
@@ -149,7 +177,7 @@ fn answer_from_match(
 fn route_with_model(
     query: &str,
     model_path: &std::path::Path,
-    state: &State<DbState>,
+    state: &DbState,
     engine_state: &Mutex<Option<Engine>>,
 ) -> AppResult<Option<IntentMatch>> {
     let today = chrono::Local::now().date_naive();
@@ -173,18 +201,14 @@ pub(crate) fn try_payee_fallback(query: &str, entities: &mut ExtractedEntities, 
     let q = query.trim().to_lowercase().replace('?', "");
     let subject = extract_subject(&q)?;
 
-    // Match with punctuation stripped so "trader joes" finds "Trader Joe's"
-    let mut stmt = conn.prepare(
-        "SELECT DISTINCT payee FROM transactions WHERE payee != '' AND payee IS NOT NULL
-         AND (LOWER(payee) LIKE ?1 OR REPLACE(REPLACE(REPLACE(LOWER(payee), '''', ''), '.', ''), '-', '') LIKE ?2) LIMIT 5"
-    ).ok()?;
-    let pattern = format!("%{}%", subject);
-    let pattern_stripped = format!("%{}%", ai_entities::strip_punctuation(&subject));
-    let payees: Vec<String> = stmt.query_map(rusqlite::params![pattern, pattern_stripped], |row| row.get(0))
-        .ok()?.filter_map(|r| r.ok()).collect();
+    // Whole words, punctuation aside, so "trader joes" finds "Trader Joe's"
+    let payees = ai_entities::matching_values(conn, "payee", &subject).ok()?;
 
     if !payees.is_empty() {
-        entities.merchant = Some(payees[0].clone());
+        entities.merchant.get_or_insert_with(|| match payees.as_slice() {
+            [only] => only.clone(),
+            _ => subject.clone(),
+        });
         return Some((
             IntentMatch {
                 intent: SearchIntent::TransactionSearch,
@@ -196,7 +220,7 @@ pub(crate) fn try_payee_fallback(query: &str, entities: &mut ExtractedEntities, 
     }
 
     if q.contains("spend") || q.contains("spent") || q.contains("how much") || q.contains("show") || q.contains("how many") || q.contains("did i go") {
-        entities.merchant = Some(subject.clone());
+        entities.merchant.get_or_insert(subject);
         return Some((
             IntentMatch {
                 intent: SearchIntent::TransactionSearch,
@@ -339,5 +363,33 @@ mod tests {
         let res = decline_response(false);
         assert_eq!(res.suggestions.len(), 7);
         assert!(res.suggestions[0].contains("Install AI Search"));
+    }
+
+    #[test]
+    fn confirm_rejects_bad_date_periods() {
+        let conn = seeded();
+        let cases = [
+            ("é", "é"),
+            ("2026", "2026-01-31"),
+            ("2026-13-01", "2026-13-31"),
+            ("2026-1-1", "2026-01-31"),
+            ("2026-02-01", "2026-01-01"),
+        ];
+        for (start, end) in cases {
+            let period = DatePeriod { start_date: start.into(), end_date: end.into(), label: "x".into() };
+            for comparison in [false, true] {
+                let mut entities = ExtractedEntities::default();
+                if comparison {
+                    entities.comparison_period = Some(period.clone());
+                } else {
+                    entities.date_period = Some(period.clone());
+                }
+                let im = IntentMatch { intent: SearchIntent::BudgetStatus, confidence: 0.8, entities };
+                assert!(
+                    matches!(confirm_proposal(im, &conn), Err(AppError::Validation(_))),
+                    "{start}..{end}"
+                );
+            }
+        }
     }
 }

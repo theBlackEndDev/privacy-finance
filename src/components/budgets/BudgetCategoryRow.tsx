@@ -25,8 +25,10 @@ export function BudgetCategoryRow({ row, onUpdateBudgeted, onToggleRollover, onS
   }, [row.budgeted]);
 
   const handleBlur = useCallback(() => {
-    const cents = parseCurrency(editValue);
-    if (cents !== row.budgeted) {
+    const cents = editValue.trim() === '' ? 0 : parseCurrency(editValue);
+    if (cents === null || cents < 0) {
+      setEditValue((row.budgeted / 100).toFixed(2));
+    } else if (cents !== row.budgeted) {
       onUpdateBudgeted(row.itemId, cents);
     }
   }, [editValue, row.budgeted, row.itemId, onUpdateBudgeted]);
@@ -46,41 +48,50 @@ export function BudgetCategoryRow({ row, onUpdateBudgeted, onToggleRollover, onS
       >
         <div className={styles.category} role="cell">
           <span className={styles.dot} style={{ background: row.categoryColor }} />
-          <span className={styles.name}>{row.categoryName}</span>
+          {onSelect ? (
+            // No onClick: the click bubbles to the row.
+            <button type="button" className={styles.nameButton} aria-label={`${row.categoryName} details`}>
+              {row.categoryName}
+            </button>
+          ) : (
+            <span className={styles.name}>{row.categoryName}</span>
+          )}
           {row.targetAmount != null && row.targetAmount > 0 && (
             <span className={styles.targetDot} title="Has spending target" />
           )}
         </div>
-        <input
-          ref={inputRef}
-          className={styles.budgetedInput}
-          type="text"
-          role="cell"
-          value={editValue}
-          onChange={(e) => setEditValue(e.target.value)}
-          onClick={(e) => e.stopPropagation()}
-          onBlur={handleBlur}
-          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-          aria-label={`Budgeted amount for ${row.categoryName}`}
-          data-testid={`budget-amount-${row.itemId}`}
-        />
+        <span className={styles.control} role="cell">
+          <input
+            ref={inputRef}
+            className={styles.budgetedInput}
+            type="text"
+            value={editValue}
+            onChange={(e) => setEditValue(e.target.value)}
+            onClick={(e) => e.stopPropagation()}
+            onBlur={handleBlur}
+            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+            aria-label={`Budgeted amount for ${row.categoryName}`}
+            data-testid={`budget-amount-${row.itemId}`}
+          />
+        </span>
         <span className={styles.amount} role="cell">{formatCurrency(row.spent)}</span>
         <span className={cx(styles.available, availableClass)} role="cell">
           {formatCurrency(row.available)}
         </span>
-        <input
-          type="checkbox"
-          className={styles.rolloverToggle}
-          checked={row.rollover}
-          onChange={() => onToggleRollover(row.itemId, !row.rollover)}
-          onClick={(e) => e.stopPropagation()}
-          title="Enable rollover"
-          role="cell"
-          aria-label={`Rollover for ${row.categoryName}`}
-        />
+        <span className={styles.control} role="cell">
+          <input
+            type="checkbox"
+            className={styles.rolloverToggle}
+            checked={row.rollover}
+            onChange={() => onToggleRollover(row.itemId, !row.rollover)}
+            onClick={(e) => e.stopPropagation()}
+            title="Enable rollover"
+            aria-label={`Rollover for ${row.categoryName}`}
+          />
+        </span>
       </div>
       <div className={styles.progressCell} data-testid={`budget-progress-${row.itemId}`}>
-        <BudgetProgressBar spent={row.spent} budgeted={row.budgeted} />
+        <BudgetProgressBar spent={row.spent} budgeted={row.budgeted + row.rolloverAmount} />
       </div>
     </>
   );

@@ -44,13 +44,16 @@ fn row_to_budget(row: &rusqlite::Row) -> rusqlite::Result<Budget> {
     })
 }
 
-/// Create zero-budgeted items for all active expense categories in a budget.
+/// Create zero-budgeted items for the active expense categories a budget doesn't have yet.
 fn seed_budget_items(conn: &rusqlite::Connection, budget_id: &str, now: &str) -> AppResult<()> {
     let mut cat_stmt = conn.prepare(
-        "SELECT id FROM categories WHERE type = 'expense' AND is_archived = 0 ORDER BY sort_order",
+        "SELECT id FROM categories
+         WHERE type = 'expense' AND is_archived = 0
+           AND id NOT IN (SELECT category_id FROM budget_items WHERE budget_id = ?1)
+         ORDER BY sort_order",
     )?;
     let cat_ids: Vec<String> = cat_stmt
-        .query_map([], |row| row.get(0))?
+        .query_map([budget_id], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
 
     for cat_id in &cat_ids {
@@ -104,7 +107,7 @@ pub fn create_budget(year: i32, month: i32, state: State<'_, DbState>) -> AppRes
 /// Each item includes category info, spent (from transactions), and available (budgeted - spent).
 #[tauri::command]
 pub fn get_budget(year: i32, month: i32, state: State<'_, DbState>) -> AppResult<Option<BudgetWithItems>> {
-    let conn = state.read_conn.lock().unwrap();
+    let conn = state.write_conn.lock().unwrap();
     get_budget_inner(&conn, year, month)
 }
 
@@ -122,6 +125,11 @@ fn get_budget_inner(conn: &rusqlite::Connection, year: i32, month: i32) -> AppRe
         Some(b) => b,
         None => return Ok(None),
     };
+
+    // Categories created after the budget was made still need a row.
+    let tx = conn.unchecked_transaction()?;
+    seed_budget_items(&tx, &budget.id, &now_utc())?;
+    tx.commit()?;
 
     let mut stmt = conn.prepare(&format!(
         "SELECT
@@ -177,6 +185,14 @@ pub fn update_budget_item(
     state: State<'_, DbState>,
 ) -> AppResult<()> {
     let conn = state.write_conn.lock().unwrap();
+    update_budget_item_inner(&conn, item_id, input)
+}
+
+fn update_budget_item_inner(
+    conn: &rusqlite::Connection,
+    item_id: String,
+    input: UpdateBudgetItemInput,
+) -> AppResult<()> {
     let now = now_utc();
 
     let mut sets: Vec<String> = Vec::new();
@@ -227,13 +243,22 @@ pub fn get_category_activity(
     month: i32,
     state: State<'_, DbState>,
 ) -> AppResult<Vec<Transaction>> {
+    let conn = state.read_conn.lock().unwrap();
+    get_category_activity_inner(&conn, &category_id, year, month)
+}
+
+fn get_category_activity_inner(
+    conn: &rusqlite::Connection,
+    category_id: &str,
+    year: i32,
+    month: i32,
+) -> AppResult<Vec<Transaction>> {
     use crate::commands::transactions::{row_to_transaction, SELECT};
 
-    let conn = state.read_conn.lock().unwrap();
     let pattern = month_like_pattern(year, month);
 
     let sql = format!(
-        "{SELECT} WHERE t.date LIKE ?2
+        "{SELECT} WHERE t.date LIKE ?2 AND t.kind = 'expense'
            AND ((t.is_split = 0 AND t.category_id = ?1)
                 OR (t.is_split = 1 AND EXISTS (
                     SELECT 1 FROM transaction_splits ts
@@ -242,9 +267,17 @@ pub fn get_category_activity(
     );
     let mut stmt = conn.prepare(&sql)?;
 
-    let txns = stmt
+    let mut txns = stmt
         .query_map(rusqlite::params![category_id, pattern], row_to_transaction)?
         .collect::<Result<Vec<_>, _>>()?;
+
+    // A split transaction counts only this category's share.
+    let mut share = conn.prepare(
+        "SELECT SUM(amount) FROM transaction_splits WHERE transaction_id = ?1 AND category_id = ?2",
+    )?;
+    for txn in txns.iter_mut().filter(|t| t.is_split) {
+        txn.amount = share.query_row(rusqlite::params![txn.id, category_id], |r| r.get(0))?;
+    }
 
     Ok(txns)
 }
@@ -253,9 +286,13 @@ pub fn get_category_activity(
 /// Creates the budget if it doesn't exist, then copies budgeted amounts.
 #[tauri::command]
 pub fn copy_budget(year: i32, month: i32, state: State<'_, DbState>) -> AppResult<Budget> {
+    let conn = state.write_conn.lock().unwrap();
+    copy_budget_inner(&conn, year, month)
+}
+
+fn copy_budget_inner(conn: &rusqlite::Connection, year: i32, month: i32) -> AppResult<Budget> {
     let (prev_year, prev_month) = prev_year_month(year, month);
 
-    let conn = state.write_conn.lock().unwrap();
     let tx = conn.unchecked_transaction()?;
 
     // Get previous month's budget
@@ -293,11 +330,11 @@ pub fn copy_budget(year: i32, month: i32, state: State<'_, DbState>) -> AppResul
                 rusqlite::params![id, year, month, now],
             )?;
 
-            seed_budget_items(&tx, &id, &now)?;
-
             id
         }
     };
+
+    seed_budget_items(&tx, &budget_id, &now)?;
 
     // Copy allocations from previous month in a single UPDATE...FROM
     tx.execute(
@@ -976,5 +1013,81 @@ mod tests {
         // Parent amount of the split txn must not be double counted under food.
         assert_eq!(spent.get(&food_id), Some(&12000));
         assert_eq!(spent.get(&transport_id), Some(&3000));
+    }
+
+    fn insert_budget(conn: &Connection, id: &str, month: i32) {
+        conn.execute(
+            "INSERT INTO budgets (id, year, month, notes, created_at, updated_at)
+             VALUES (?1, 2026, ?2, '', '', '')",
+            params![id, month],
+        ).unwrap();
+    }
+
+    fn insert_category(conn: &Connection, id: &str) {
+        conn.execute(
+            "INSERT INTO categories (id, name, type, created_at, updated_at)
+             VALUES (?1, ?1, 'expense', '', '')",
+            [id],
+        ).unwrap();
+    }
+
+    #[test]
+    fn budget_picks_up_new_categories_on_load_and_copy() {
+        let conn = setup_db();
+        insert_budget(&conn, "jun", 6);
+        super::get_budget_inner(&conn, 2026, 6).unwrap();
+
+        insert_category(&conn, "Pets");
+        let items = super::get_budget_inner(&conn, 2026, 6).unwrap().unwrap().items;
+        assert_eq!(items.iter().filter(|i| i.category_id == "Pets" && i.budgeted == 0).count(), 1);
+
+        // Copying into a month whose budget predates the category.
+        insert_budget(&conn, "jul", 7);
+        conn.execute("UPDATE budget_items SET budgeted = 900 WHERE category_id = 'Pets'", []).unwrap();
+        super::copy_budget_inner(&conn, 2026, 7).unwrap();
+        let budgeted: i64 = conn.query_row(
+            "SELECT budgeted FROM budget_items WHERE budget_id = 'jul' AND category_id = 'Pets'",
+            [], |r| r.get(0),
+        ).unwrap();
+        assert_eq!(budgeted, 900);
+    }
+
+    #[test]
+    fn target_amount_null_clears_and_missing_keeps() {
+        let conn = setup_db();
+        insert_budget(&conn, "jun", 6);
+        let item = super::get_budget_inner(&conn, 2026, 6).unwrap().unwrap().items[0].item_id.clone();
+        let update = |input: serde_json::Value| -> Option<i64> {
+            super::update_budget_item_inner(&conn, item.clone(), serde_json::from_value(input).unwrap()).unwrap();
+            conn.query_row("SELECT target_amount FROM budget_items WHERE id = ?1", [&item], |r| r.get(0)).unwrap()
+        };
+
+        assert_eq!(update(serde_json::json!({"targetAmount": 500})), Some(500));
+        assert_eq!(update(serde_json::json!({"budgeted": 100})), Some(500));
+        assert_eq!(update(serde_json::json!({"targetAmount": null})), None);
+    }
+
+    #[test]
+    fn category_activity_shows_split_share_of_expenses_only() {
+        let conn = setup_db();
+        let (food_id, transport_id, _, account_id) = get_seeded_ids(&conn);
+        for (id, amount, kind, split) in [("split", 10000, "expense", 1), ("refund", 500, "income", 0)] {
+            conn.execute(
+                "INSERT INTO transactions (id, account_id, date, amount, kind, category_id, is_split, created_at, updated_at)
+                 VALUES (?1, ?2, '2026-06-10', ?3, ?4, ?5, ?6, '', '')",
+                params![id, account_id, amount, kind, food_id, split],
+            ).unwrap();
+        }
+        for (id, cat, amount) in [("a", &food_id, 7000), ("b", &transport_id, 3000)] {
+            conn.execute(
+                "INSERT INTO transaction_splits (id, transaction_id, category_id, amount, description, created_at)
+                 VALUES (?1, 'split', ?2, ?3, '', '')",
+                params![id, cat, amount],
+            ).unwrap();
+        }
+
+        let activity = super::get_category_activity_inner(&conn, &food_id, 2026, 6).unwrap();
+        let rows: Vec<(&str, i64)> = activity.iter().map(|t| (t.id.as_str(), t.amount)).collect();
+        assert_eq!(rows, vec![("split", 7000)]);
     }
 }

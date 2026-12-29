@@ -1,0 +1,16 @@
+[book]
+title = "PrivacyFinance Guide"
+description = "How to use PrivacyFinance, step by step, with pictures."
+language = "en"
+src = "guide"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "navy"
+additional-css = ["theme/privacyfinance.css"]
+git-repository-url = "https://github.com/theBlackEndDev/privacy-finance"
+no-section-label = true

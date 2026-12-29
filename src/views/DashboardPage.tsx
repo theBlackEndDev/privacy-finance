@@ -16,6 +16,7 @@ function MonthSelector({ month, onChange }: { month: string; onChange: (m: strin
     <input
       type="month"
       value={month}
+      aria-label="Month"
       onChange={e => onChange(e.target.value)}
       className={styles.monthInput}
     />

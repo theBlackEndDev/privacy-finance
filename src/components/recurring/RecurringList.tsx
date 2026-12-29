@@ -34,50 +34,56 @@ export function RecurringList({ items, onEdit, onDelete, onToggleActive }: Recur
           </tr>
         </thead>
         <tbody>
-          {items.map((item) => (
-            <tr key={item.id} data-testid={`recurring-row-${item.id}`}>
-              <td>{item.payee || item.description || '(no payee)'}</td>
-              <td>
-                <span className={cx(styles.amount, styles[item.kind])}>
-                  {item.kind === 'income' ? '+' : item.kind === 'expense' ? '-' : ''}
-                  {formatCurrency(item.amount)}
-                </span>
-              </td>
-              <td>{FREQUENCY_LABELS[item.frequency] ?? item.frequency}</td>
-              <td>{item.nextDate}</td>
-              <td>
-                <span className={cx(styles.badge, item.isActive ? styles.badgeActive : styles.badgePaused)}>
-                  {item.isActive ? 'Active' : 'Paused'}
-                </span>
-              </td>
-              <td>
-                <div className={styles.actions}>
-                  <button
-                    className={styles.actionBtn}
-                    onClick={() => onToggleActive(item.id)}
-                    title={item.isActive ? 'Pause' : 'Resume'}
-                    data-testid={`recurring-toggle-${item.id}`}
-                  >
-                    {item.isActive ? '⏸' : '▶'}
-                  </button>
-                  <button
-                    className={styles.actionBtn}
-                    onClick={() => onEdit(item)}
-                    title="Edit"
-                  >
-                    ✎
-                  </button>
-                  <button
-                    className={styles.actionBtn}
-                    onClick={() => onDelete(item.id)}
-                    title="Delete"
-                  >
-                    ✕
-                  </button>
-                </div>
-              </td>
-            </tr>
-          ))}
+          {items.map((item) => {
+            const name = item.payee || item.description || '(no payee)';
+            return (
+              <tr key={item.id} data-testid={`recurring-row-${item.id}`}>
+                <td>{name}</td>
+                <td>
+                  <span className={cx(styles.amount, styles[item.kind])}>
+                    {item.kind === 'income' ? '+' : item.kind === 'expense' ? '-' : ''}
+                    {formatCurrency(item.amount)}
+                  </span>
+                </td>
+                <td>{FREQUENCY_LABELS[item.frequency] ?? item.frequency}</td>
+                <td>{item.nextDate}</td>
+                <td>
+                  <span className={cx(styles.badge, item.isActive ? styles.badgeActive : styles.badgePaused)}>
+                    {item.isActive ? 'Active' : 'Paused'}
+                  </span>
+                </td>
+                <td>
+                  <div className={styles.actions}>
+                    <button
+                      className={styles.actionBtn}
+                      onClick={() => onToggleActive(item.id)}
+                      title={item.isActive ? 'Pause' : 'Resume'}
+                      aria-label={`${item.isActive ? 'Pause' : 'Resume'} ${name}`}
+                      data-testid={`recurring-toggle-${item.id}`}
+                    >
+                      {item.isActive ? '⏸' : '▶'}
+                    </button>
+                    <button
+                      className={styles.actionBtn}
+                      onClick={() => onEdit(item)}
+                      title="Edit"
+                      aria-label={`Edit ${name}`}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      className={styles.actionBtn}
+                      onClick={() => onDelete(item.id)}
+                      title="Delete"
+                      aria-label={`Delete ${name}`}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

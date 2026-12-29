@@ -25,7 +25,6 @@ export function BudgetsPage() {
   const toast = useToast();
 
   const loadBudget = useCallback(async (y: number, m: number) => {
-    setLoading(true);
     try {
       let [data, sum] = await Promise.all([
         budgetApi.get(y, m),
@@ -67,6 +66,7 @@ export function BudgetsPage() {
   // Clear history when navigating months
   function handleNavigate(y: number, m: number) {
     history.clear();
+    setLoading(true);
     setYear(y);
     setMonth(m);
   }

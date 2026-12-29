@@ -15,6 +15,7 @@ const NAV_ITEMS: { view: View; label: string; icon: string }[] = [
   { view: 'import',       label: 'Import',       icon: '↑' },
   { view: 'recurring',    label: 'Recurring',    icon: '↻' },
   { view: 'budgets',      label: 'Budgets',      icon: '▣' },
+  { view: 'debts',        label: 'Debt Payoff',  icon: '◎' },
   { view: 'rules',        label: 'Rules',        icon: '⚡' },
   { view: 'reports',      label: 'Reports',      icon: '▤' },
   { view: 'reconciliation', label: 'Reconcile', icon: '☑' },
@@ -72,7 +73,7 @@ export function Sidebar() {
         )}
 
         <button className={styles.settingsBtn} onClick={() => setShowSettings(true)} data-testid="nav-settings">
-          <span className={styles.navIcon}>⚙</span>
+          <span className={styles.navIcon} aria-hidden="true">⚙</span>
           Settings
         </button>
       </aside>

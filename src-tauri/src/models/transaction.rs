@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use crate::helpers::serde_ext::double_option;
 use super::tag::TagBrief;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,7 +44,8 @@ pub struct UpdateTransactionInput {
     pub date: Option<String>,
     pub amount: Option<i64>,
     pub kind: Option<String>,
-    pub category_id: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub category_id: Option<Option<String>>,
     pub payee: Option<String>,
     pub description: Option<String>,
     pub is_cleared: Option<bool>,

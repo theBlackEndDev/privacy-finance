@@ -36,14 +36,18 @@ app is free.
 The only optional network use is a one-time AI Search model download, which you start yourself. See
 [Privacy](#privacy).
 
-> **Status:** early. Distribution is build-from-source only for now. See [Build from source](#build-from-source).
+> **Status:** early. Installers for macOS, Windows and Linux are on the
+> [Releases page](https://github.com/theBlackEndDev/privacy-finance/releases/latest). They are not signed yet, so
+> macOS and Windows show a warning the first time. The [user guide](docs/guide/getting-started.md) shows what to do.
 
 ---
 
 ## Try it
 
-Build the app from source and run it. It opens with sample data, so you can explore before you enter
-anything of your own.
+**To use the app,** download an installer and follow the [user guide](docs/guide/README.md). It is written for
+people who don't code, with a picture for each step.
+
+**To run it from source:**
 
 ```bash
 git clone https://github.com/theBlackEndDev/privacy-finance.git
@@ -52,8 +56,8 @@ npm install
 npm run tauri dev
 ```
 
-The first run compiles the Rust backend and takes a few minutes. Later runs are faster. The sample data
-is only a starting point: [reset the database](#reset-the-data) when you want a clean start.
+The first run compiles the Rust backend and takes a few minutes. Later runs are faster. The app starts empty
+and opens a short setup wizard.
 
 ---
 
@@ -65,10 +69,12 @@ is only a starting point: [reset the database](#reset-the-data) when you want a 
 - **Dashboard.** Monthly summary cards, a spending pie chart, a trend chart and account balances.
 - **Budgets.** Monthly budgets per category, with rollover and undo/redo.
 - **Reports.** Income and expense trends, category spending, cash flow, net worth, and tag and payee analysis.
-- **CSV import.** A five-step wizard with column mapping, duplicate detection and one-click rollback. Save a
+- **CSV import.** A four-step wizard with column mapping, duplicate detection and one-click rollback. Save a
   mapping as an import profile for each bank.
 - **Rules.** Categorize transactions automatically by payee, description or amount.
 - **Recurring transactions.** Scheduled entries with automatic posting and control over the frequency.
+- **Debt payoff.** A snowball or highest-rate-first plan for cards, loans and a mortgage. It shows what to pay each
+  month, when each debt ends, and how much interest you save.
 - **Reconciliation.** Check an account statement against the balance in the app.
 - **Export and backup.** CSV, JSON and full data export, with one-click backup and restore.
 - **Search.** Full-text search across payees and descriptions, plus [AI Search](#ai-search) for questions.
@@ -88,24 +94,22 @@ The first two run on your computer, and the app never sends the question anywher
    known query. This step needs no model and no download.
 2. **Payee fallback (instant).** If no template matches but your question names a payee, the app searches
    the payee names in your transactions and shows the matches.
-3. **Local model (optional, 2 to 5 seconds).** If you installed the AI model, a small language model
-   writes one SQL `SELECT` query for your question. The app then checks the SQL before it runs. It rejects
-   anything that is not a single `SELECT` or `WITH` statement, and any keyword that changes data, such as
-   `DROP`, `DELETE`, `INSERT`, `UPDATE`, `ATTACH` or `PRAGMA`. Results are capped at 100 rows.
+3. **Local model (optional).** If you installed the AI model, a small language model matches your question to
+   one of the same 12 intents and shows you how it understood the question. Nothing runs until you confirm.
+   The model never writes SQL. Every answer comes from a fixed, known query.
 
 If the model is not installed, the app suggests installing AI Search in Settings. The app works fully
 without it.
 
 ### Installing the AI model
 
-AI Search is off until you install it. Open **Settings** and choose **Install AI Search** in the AI Search section. This downloads
-two files, and nothing is downloaded before you choose to:
+AI Search is off until you install it. Open **Settings** and choose **Install AI Search**. This downloads one
+file, the Qwen2.5-Coder 1.5B model (about 1 GB, Q4_K_M quantization), from
+[Hugging Face](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF). Nothing is downloaded before you
+choose to.
 
-- the `llama-server` program, from the latest [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) on GitHub
-- the Qwen2.5-Coder 1.5B model file (about 1 GB, Q4_K_M quantization), from [Hugging Face](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF)
-
-The model file is checked against a SHA-256 checksum after the download. A file that does not match is
-deleted. Once installed, the model runs on your machine. It listens only on `127.0.0.1` and uses the CPU.
+The file is checked against a SHA-256 checksum after the download, and a file that does not match is deleted.
+The model runs inside the app, on your computer's CPU. There is no separate server.
 
 ---
 
@@ -114,18 +118,16 @@ deleted. Once installed, the model runs on your machine. It listens only on `127
 - **No telemetry.** The app does not collect usage data, crash reports or analytics.
 - **No accounts.** You never sign in, and there is no cloud sync.
 - **Your financial data stays on your computer.** Transactions, balances and the database never leave it.
-- **One optional download.** The AI model download described above is the only network request the app
-  makes on purpose, and it happens only if you install AI Search.
-- **Fonts load from Google Fonts.** The app's stylesheet imports the Inter and JetBrains Mono fonts from
-  `fonts.googleapis.com` when it starts. This sends your IP address to Google, and it is a request the app
-  makes without asking. The app works without it, but the text uses fallback fonts. Bundling the fonts into
-  the app would remove this request. Until then, treat it as a network request.
+- **One optional download.** The AI model download described above is the only network request the app makes,
+  and it happens only if you install AI Search.
 
 ---
 
 ## Build from source
 
-PrivacyFinance is not yet published as an installer. To run a release build, build it yourself.
+Most people should use an installer from the
+[Releases page](https://github.com/theBlackEndDev/privacy-finance/releases/latest). Build from source if you want to
+change the app or check it yourself.
 
 ### Prerequisites by platform
 
@@ -273,7 +275,7 @@ This writes a platform installer to `src-tauri/target/release/bundle/`:
 | Backend        | Rust                                                    |
 | Database       | SQLite via rusqlite, with SQLCipher (bundled)           |
 | Charts         | Recharts                                                |
-| CSV            | PapaParse (preview) and the Rust `csv` crate (import)   |
+| CSV            | The Rust `csv` crate (preview and import)               |
 | Styling        | CSS Modules and CSS custom properties                   |
 
 <details>
@@ -324,13 +326,14 @@ The database is one SQLite file. The app creates it on first launch.
 <details>
 <summary><strong>Schema and design notes</strong></summary>
 
-Tables: `accounts`, `categories`, `transactions`, `import_batches`, `import_profiles`, `settings`,
-`recurring_transactions`, `budgets`, `budget_items`, `categorization_rules`, `tags`, `transaction_tags`,
+Tables: `accounts`, `categories`, `category_groups`, `transactions`, `import_batches`, `import_profiles`, `settings`,
+`recurring_transactions`, `debts`, `budgets`, `budget_items`, `categorization_rules`, `tags`, `transaction_tags`,
 `transaction_splits`, `reconciliations`, `reconciliation_items`, `exchange_rates`, and the `transactions_fts`
 full-text index.
 
 - Amounts are stored as integer cents. There is no floating-point money.
-- Amounts are stored as positive values. The `kind` field (`income`, `expense` or `transfer`) sets the sign.
+- Amounts are stored as positive values. The `kind` field (`income`, `expense` or `transfer`) sets the sign. Transfers
+  are the exception: the leg leaving an account is stored as a negative amount.
 - Timestamps are UTC RFC 3339 strings.
 - WAL mode is on, and foreign keys are enforced.
 
@@ -338,9 +341,8 @@ full-text index.
 
 ### Reset the data
 
-On first launch the app creates three sample accounts, 15 categories and three months of sample
-transactions. To return to that state, close the app and delete the database file. The app recreates it
-on the next launch.
+In the app, open **Settings** and choose **Delete All Data**. You can also close the app and delete the
+database file. The app creates a new, empty one on the next launch.
 
 <details>
 <summary><strong>Platform commands</strong></summary>
@@ -410,10 +412,8 @@ cd src-tauri
 cargo test
 ```
 
-The suite has 156 `#[test]` functions in 19 files. Counted with
-`grep -r "#\[test\]" src-tauri/src src-tauri/tests`. They cover migrations, CRUD for accounts, categories
-and transactions, transfers, dashboard totals, CSV import, encryption, reports, rules, and the AI Search
-templates and SQL validator.
+They cover migrations, CRUD for accounts, categories and transactions, transfers, dashboard totals, CSV import,
+backup and restore, encryption, reports, rules, debt payoff and AI Search.
 
 ### Frontend unit tests (Vitest)
 
@@ -421,13 +421,15 @@ templates and SQL validator.
 npm test
 ```
 
-Five test files with 25 test cases, for hooks and formatting utilities.
+These cover hooks, formatting utilities, AI Search results and the debt payoff calculation.
 
 ### End-to-end tests (WebdriverIO and Tauri)
 
 End-to-end tests drive the real desktop app through [WebdriverIO](https://webdriver.io/) and
-[tauri-webdriver](https://github.com/Choochmeque/tauri-webdriver). The suite has 18 spec files with 92
-test cases, in `e2e/specs/`. Counted with `grep -cE "^\s*it\(" e2e/specs/*.ts`.
+[tauri-webdriver](https://github.com/Choochmeque/tauri-webdriver). The specs are in `e2e/specs/`.
+
+> **Note:** the suite uses its own copy of the app, with the identifier `com.privacyfinance.app.e2e` and its own
+> data directory. It deletes that database before each run and never opens your real one.
 
 Prerequisites: run `npm install`, then install the WebDriver CLI once with
 `cargo install tauri-webdriver --locked`.
@@ -438,7 +440,11 @@ npm run test:e2e:only   # run the specs against an already-built app
 ```
 
 The build step embeds a WebDriver server in the app on port 4445. `tauri-webdriver` listens on 4444 and
-forwards commands to it. Each spec starts from a reset database.
+forwards commands to it. The database is reset when a run starts.
+
+The e2e app is built into `src-tauri/target/e2e/`, apart from your other builds. Build it only with
+`npm run test:e2e:build`, which passes `src-tauri/tauri.e2e.conf.json`. The `e2e` feature does not compile in
+release builds.
 
 <details>
 <summary><strong>Troubleshooting</strong></summary>
@@ -447,9 +453,21 @@ forwards commands to it. Each spec starts from a reset database.
 - **`tauri-webdriver: command not found`.** Run `cargo install tauri-webdriver --locked`.
 - **The app does not launch.** Build it first with `npm run test:e2e:build`. The `e2e` feature is required.
 - **Tests time out.** The default timeout is 60 seconds per test. Check that the binary exists under
-  `src-tauri/target/`.
+  `src-tauri/target/e2e/debug/`.
 
 </details>
+
+### User guide
+
+The guide is Markdown in `docs/guide/`. [mdBook](https://rust-lang.github.io/mdBook/) turns it into a website.
+
+```bash
+npm run docs:build         # write the website to docs/book/
+npm run docs:screenshots   # retake every picture (macOS only)
+```
+
+The screenshot script follows the guide's steps in a copy of the app with its own database, so it also checks
+that the steps still work. It never opens your real data.
 
 ---
 

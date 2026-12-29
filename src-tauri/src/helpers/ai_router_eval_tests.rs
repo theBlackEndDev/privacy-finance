@@ -149,7 +149,8 @@ fn pct(n: usize, d: usize) -> f64 {
 
 /// The answer an `IntentMatch` gives on the seeded DB: `card_data` as JSON and `text_answer`.
 fn answer_of(im: &IntentMatch, conn: &Connection) -> Result<(serde_json::Value, String), String> {
-    let (card, text) = execute_and_format(&build_query(im), im, conn).map_err(|e| e.to_string())?;
+    let queries = build_query(im, conn).map_err(|e| e.to_string())?;
+    let (card, text) = execute_and_format(&queries, im, conn).map_err(|e| e.to_string())?;
     let card = serde_json::to_value(&card).map_err(|e| e.to_string())?;
     Ok((card, text))
 }

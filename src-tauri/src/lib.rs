@@ -4,6 +4,10 @@ mod helpers;
 mod commands;
 mod models;
 
+// The e2e feature embeds a WebDriver server that lets any local process drive the app.
+#[cfg(all(feature = "e2e", not(debug_assertions)))]
+compile_error!("the `e2e` feature is for debug builds only");
+
 use db::init_db;
 use tauri::Manager;
 
@@ -57,6 +61,10 @@ pub fn run() {
             commands::dashboard::get_dashboard_data,
             commands::dashboard::get_monthly_trend,
             commands::dashboard::get_account_balances,
+            commands::debts::get_debts,
+            commands::debts::get_debt_suggestions,
+            commands::debts::save_debt,
+            commands::debts::delete_debt,
             commands::import::preview_csv,
             commands::import::import_csv,
             commands::import::rollback_import,
@@ -72,6 +80,7 @@ pub fn run() {
             commands::recurring::toggle_recurring_active,
             commands::recurring::check_due_recurring,
             commands::recurring::generate_recurring_transactions,
+            commands::recurring::auto_post_recurring,
             commands::search::search_transactions_full,
             commands::export::export_transactions_csv,
             commands::export::export_transactions_json,

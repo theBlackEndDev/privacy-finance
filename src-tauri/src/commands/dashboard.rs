@@ -113,7 +113,10 @@ pub fn get_monthly_trend(months: u32, state: State<'_, DbState>) -> AppResult<Ve
 #[tauri::command]
 pub fn get_account_balances(state: State<'_, DbState>) -> AppResult<Vec<AccountBalance>> {
     let conn = state.read_conn.lock().unwrap();
+    get_account_balances_inner(&conn)
+}
 
+fn get_account_balances_inner(conn: &rusqlite::Connection) -> AppResult<Vec<AccountBalance>> {
     let mut stmt = conn.prepare(
         "SELECT
             a.id,
@@ -125,7 +128,8 @@ pub fn get_account_balances(state: State<'_, DbState>) -> AppResult<Vec<AccountB
                     WHEN t.kind = 'expense' THEN -t.amount
                     ELSE t.amount  -- transfers are already signed
                 END
-            ), 0) AS balance
+            ), 0) AS balance,
+            a.is_archived
          FROM accounts a
          LEFT JOIN transactions t ON t.account_id = a.id
          GROUP BY a.id
@@ -138,9 +142,32 @@ pub fn get_account_balances(state: State<'_, DbState>) -> AppResult<Vec<AccountB
                 account_name: row.get(1)?,
                 account_type: row.get(2)?,
                 balance: row.get(3)?,
+                is_archived: row.get::<_, i64>(4)? != 0,
             })
         })?
         .collect::<Result<_, _>>()?;
 
     Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::migrations::{run_migrations, seed_test_data};
+    use rusqlite::Connection;
+
+    #[test]
+    fn account_balances_flag_archived_accounts() {
+        let conn = Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        seed_test_data(&conn).unwrap();
+        conn.execute("UPDATE accounts SET is_archived = 1 WHERE name = 'High-Yield Savings'", []).unwrap();
+
+        // Archived accounts are still returned (the account list needs them).
+        let balances = get_account_balances_inner(&conn).unwrap();
+        assert_eq!(balances.len(), 3);
+        for b in balances {
+            assert_eq!(b.is_archived, b.account_name == "High-Yield Savings");
+        }
+    }
 }

@@ -16,7 +16,7 @@ pub struct ColumnMapping {
 pub struct ImportProfile {
     pub id: String,
     pub name: String,
-    /// JSON-encoded Vec<ColumnMapping>
+    /// JSON: { mappings, dateFormat, amountFormat }, or only the mappings array in old profiles
     pub mapping: String,
     pub created_at: String,
 }
@@ -30,7 +30,7 @@ pub struct ImportInput {
     pub mappings: Vec<ColumnMapping>,
     /// strftime-compatible format string, e.g. "%m/%d/%Y"
     pub date_format: String,
-    /// "single" | "debit_credit"
+    /// "single" | "single_flipped" (positive = expense) | "debit_credit"
     pub amount_format: String,
     pub profile_id: Option<String>,
 }

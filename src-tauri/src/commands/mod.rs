@@ -2,6 +2,7 @@ pub mod accounts;
 pub mod categories;
 pub mod transactions;
 pub mod dashboard;
+pub mod debts;
 pub mod import;
 pub mod settings;
 pub mod recurring;

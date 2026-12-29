@@ -15,6 +15,7 @@ pub fn reset_all_data(conn: &Connection) -> AppResult<()> {
         DELETE FROM budget_items;
         DELETE FROM budgets;
         DELETE FROM categorization_rules;
+        DELETE FROM debts;
         DELETE FROM recurring_transactions;
         DELETE FROM transactions;
         DELETE FROM import_batches;
@@ -24,9 +25,12 @@ pub fn reset_all_data(conn: &Connection) -> AppResult<()> {
         DELETE FROM accounts;
         DELETE FROM exchange_rates;
         DELETE FROM settings;
+        -- The search index keeps deleted words until it is rebuilt.
+        INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild');
     ")?;
     seed_defaults(&tx)?;
     seed_category_groups(&tx)?;
+    seed_debt_tag(&tx)?;
     tx.commit()?;
     Ok(())
 }
@@ -49,6 +53,61 @@ pub fn run_migrations(conn: &Connection) -> AppResult<()> {
     add_target_amount_column(conn)?;
     fix_transfer_signs(conn)?;
     add_rollover_amount_column(conn)?;
+    add_debt_tables(conn)?;
+    Ok(())
+}
+
+/// Idempotent: debt payoff plan. The "Debt" tag is only created alongside the
+/// table, so it stays deleted if the user removes it.
+fn add_debt_tables(conn: &Connection) -> AppResult<()> {
+    let has_is_debt: bool = conn
+        .prepare("PRAGMA table_info(recurring_transactions)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .any(|name| name.as_deref() == Ok("is_debt"));
+    if !has_is_debt {
+        conn.execute_batch("ALTER TABLE recurring_transactions ADD COLUMN is_debt INTEGER NOT NULL DEFAULT 0")?;
+    }
+
+    let has_debts: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'debts')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_debts {
+        let tx = conn.unchecked_transaction()?;
+        // Rates are thousandths of a percent, amounts are cents.
+        tx.execute_batch("
+            CREATE TABLE debts (
+                id              TEXT PRIMARY KEY,
+                name            TEXT NOT NULL,
+                kind            TEXT NOT NULL,
+                account_id      TEXT UNIQUE REFERENCES accounts(id) ON DELETE SET NULL,
+                payee           TEXT,
+                balance         INTEGER NOT NULL,
+                balance_date    TEXT NOT NULL,
+                apr_milli       INTEGER NOT NULL,
+                min_payment     INTEGER NOT NULL,
+                base_payment    INTEGER NOT NULL,
+                monthly_charges INTEGER NOT NULL DEFAULT 0,
+                promo_apr_milli INTEGER,
+                promo_end_date  TEXT,
+                created_at      TEXT NOT NULL,
+                updated_at      TEXT NOT NULL
+            );
+        ")?;
+        seed_debt_tag(&tx)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+fn seed_debt_tag(conn: &Connection) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO tags (id, name, color, created_at)
+         SELECT ?1, 'Debt', '#ef4444', ?2
+         WHERE NOT EXISTS (SELECT 1 FROM tags WHERE LOWER(name) = 'debt')",
+        rusqlite::params![uuid::Uuid::new_v4().to_string(), now_utc()],
+    )?;
     Ok(())
 }
 

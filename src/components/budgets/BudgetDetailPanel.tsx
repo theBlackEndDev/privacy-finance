@@ -4,6 +4,7 @@ import { budgetApi } from '../../api/budgets';
 import { formatCurrency, parseCurrency } from '../../utils/formatCurrency';
 import { formatShortDate } from '../../utils/formatDate';
 import { BudgetProgressBar } from './BudgetProgressBar';
+import { useDialog } from '../../hooks/useDialog';
 import styles from './BudgetDetailPanel.module.css';
 
 interface Props {
@@ -22,6 +23,7 @@ export function BudgetDetailPanel({ row, year, month, onClose, onUpdateTarget }:
   );
   const targetRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  useDialog(panelRef, onClose);
 
   useEffect(() => {
     setLoadingActivity(true);
@@ -46,7 +48,9 @@ export function BudgetDetailPanel({ row, year, month, onClose, onUpdateTarget }:
       return;
     }
     const cents = parseCurrency(trimmed);
-    if (cents !== row.targetAmount) {
+    if (cents === null || cents < 0) {
+      setTargetValue(row.targetAmount != null ? (row.targetAmount / 100).toFixed(2) : '');
+    } else if (cents !== row.targetAmount) {
       onUpdateTarget(row.itemId, cents);
     }
   }, [targetValue, row.targetAmount, row.itemId, onUpdateTarget]);
@@ -60,7 +64,15 @@ export function BudgetDetailPanel({ row, year, month, onClose, onUpdateTarget }:
   return (
     <>
       <div className={styles.overlay} onClick={handleOverlayClick} />
-      <div className={styles.panel} ref={panelRef} role="dialog" aria-label={`${row.categoryName} details`}>
+      <div
+        className={styles.panel}
+        ref={panelRef}
+        data-modal-content
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${row.categoryName} details`}
+      >
         <div className={styles.header}>
           <span className={styles.dot} style={{ background: row.categoryColor }} />
           <div className={styles.headerInfo}>

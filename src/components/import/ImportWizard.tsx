@@ -42,6 +42,7 @@ export function ImportWizard({ accounts, onNavigateToTransactions }: Props) {
     setFilePath(fp);
     setAccountId(accId);
     setLoadingPreview(true);
+    setImportError('');
     try {
       const p = await importApi.previewCsv(fp);
       setPreview(p);
@@ -132,7 +133,14 @@ export function ImportWizard({ accounts, onNavigateToTransactions }: Props) {
         )}
 
         {!loadingPreview && step === 'file' && (
-          <FileSelectStep accounts={accounts} onNext={handleFileNext} />
+          <>
+            {importError && (
+              <div role="alert" style={{ fontSize: 13, color: 'var(--color-expense)', marginBottom: 12 }}>
+                {importError}
+              </div>
+            )}
+            <FileSelectStep accounts={accounts} onNext={handleFileNext} />
+          </>
         )}
 
         {!loadingPreview && step === 'preview' && preview && (

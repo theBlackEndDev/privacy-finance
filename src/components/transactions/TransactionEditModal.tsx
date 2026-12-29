@@ -6,7 +6,7 @@ import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useToast } from '../ui/Toast';
-import { parseCurrency } from '../../utils/formatCurrency';
+import { parseCurrency, INVALID_AMOUNT } from '../../utils/formatCurrency';
 import { todayISO } from '../../utils/formatDate';
 import { SplitEditor } from '../splits/SplitEditor';
 import { TagPicker } from '../tags/TagPicker';
@@ -43,6 +43,7 @@ export function TransactionEditModal({ transaction: t, categories, onSaved, onCl
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const cents = parseCurrency(amount);
+    if (cents === null) { setError(INVALID_AMOUNT); return; }
     if (cents <= 0) { setError('Amount must be greater than 0'); return; }
     // Outgoing transfer legs are stored negative; keep the sign the user cannot see.
     const signedCents = kind === 'transfer' && t.kind === 'transfer' && t.amount < 0 ? -cents : cents;
@@ -89,19 +90,24 @@ export function TransactionEditModal({ transaction: t, categories, onSaved, onCl
 
         <div className={styles.row}>
           <div>
-            <label className={styles.selectLabel}>Kind</label>
-            <select className={styles.select} value={kind}
-              onChange={(e) => setKind(e.target.value as Transaction['kind'])}>
-              <option value="expense">Expense</option>
-              <option value="income">Income</option>
-              <option value="transfer">Transfer</option>
+            <label className={styles.selectLabel} htmlFor="tx-edit-kind">Kind</label>
+            <select id="tx-edit-kind" className={styles.select} value={kind} disabled={t.kind === 'transfer'}
+              onChange={(e) => { setKind(e.target.value as Transaction['kind']); setCategoryId(''); }}>
+              {t.kind === 'transfer' ? (
+                <option value="transfer">Transfer</option>
+              ) : (
+                <>
+                  <option value="expense">Expense</option>
+                  <option value="income">Income</option>
+                </>
+              )}
             </select>
           </div>
 
           {kind !== 'transfer' && (
             <div>
-              <label className={styles.selectLabel}>Category</label>
-              <select className={styles.select} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              <label className={styles.selectLabel} htmlFor="tx-edit-category">Category</label>
+              <select id="tx-edit-category" className={styles.select} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
                 <option value="">None</option>
                 {filteredCategories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
@@ -132,7 +138,7 @@ export function TransactionEditModal({ transaction: t, categories, onSaved, onCl
             ) : (
               <SplitEditor
                 transactionId={t.id}
-                parentAmount={parseCurrency(amount)}
+                parentAmount={Math.abs(t.amount)}
                 categories={categories}
                 onSaved={onSaved}
               />

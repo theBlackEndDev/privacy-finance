@@ -39,11 +39,11 @@ export function BudgetMonthNav({ year, month, onNavigate, onCopy, onRollover, co
   return (
     <div className={styles.nav} data-testid="budget-month-nav">
       <div className={styles.actions}>
-        <button className={styles.navBtn} onClick={goPrev} data-testid="budget-prev-month">◀</button>
+        <button className={styles.navBtn} onClick={goPrev} aria-label="Previous month" data-testid="budget-prev-month">◀</button>
       </div>
       <span className={styles.monthDisplay}>{MONTH_NAMES[month - 1]} {year}</span>
       <div className={styles.actions}>
-        <button className={styles.navBtn} onClick={goNext} data-testid="budget-next-month">▶</button>
+        <button className={styles.navBtn} onClick={goNext} aria-label="Next month" data-testid="budget-next-month">▶</button>
         {onUndo && (
           <button
             className={styles.navBtn}

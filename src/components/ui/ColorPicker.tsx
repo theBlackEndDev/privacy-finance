@@ -35,6 +35,7 @@ export function ColorPicker({ value, onChange, label }: ColorPickerProps) {
         <input
           type="color"
           value={value}
+          aria-label="Custom color"
           onChange={(e) => onChange(e.target.value)}
           className={styles.colorInput}
         />

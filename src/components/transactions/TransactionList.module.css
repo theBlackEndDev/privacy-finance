@@ -1,4 +1,8 @@
 .wrapper {
+  /* Shared columns. The outer tracks include the rows' 16px side padding. */
+  display: grid;
+  grid-template-columns: 106px minmax(0, 1fr) 140px minmax(90px, max-content) 106px;
+  column-gap: 12px;
   border: 1px solid var(--border-color);
   border-radius: var(--border-radius-md);
   overflow: hidden;
@@ -7,7 +11,9 @@
 
 .thead {
   display: grid;
-  grid-template-columns: 90px 1fr 140px 90px 90px 80px;
+  grid-column: 1 / -1;
+  grid-template-columns: 90px minmax(0, 1fr) 140px minmax(90px, max-content) 90px;
+  grid-template-columns: subgrid;
   gap: 12px;
   padding: 8px 16px;
   background: var(--bg-sidebar);
@@ -25,6 +31,7 @@
 .thAmount { text-align: right; }
 
 .pagination {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: space-between;

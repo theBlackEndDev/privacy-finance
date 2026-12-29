@@ -10,20 +10,26 @@
   /* Text */
   --text-primary: #f8fafc;
   --text-secondary: #c9d4e3;
-  --text-muted: #7c8da8;
+  --text-muted: #8b9cb6;
 
   /* Brand */
-  --color-primary: #0d9488;
+  --color-primary: #14b8a6;
   --color-primary-soft: rgba(13, 148, 136, 0.14);
-  --color-accent: #0d9488;
-  --color-accent-hover: #0f766e;
+  --color-accent: #14b8a6;
 
   /* Transaction kinds */
   --color-income: #10b981;
-  --color-expense: #ef4444;
+  --color-expense: #f87171;
   --color-transfer: #0ea5e9;
   --color-success: #10b981;
-  --color-danger: #ef4444;
+  --color-danger: #f87171;
+
+  /* Filled backgrounds that carry white text */
+  --color-accent-fill: #0f766e;
+  --color-accent-fill-hover: #115e59;
+  --color-income-fill: #047857;
+  --color-expense-fill: #dc2626;
+  --color-transfer-fill: #0369a1;
 
   /* Fonts */
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -63,7 +69,14 @@
   --bg-hover: #ecf7f6;
   --text-primary: #0f172a;
   --text-secondary: #334155;
-  --text-muted: #64748b;
+  --text-muted: #475569;
+  --color-primary: #0f766e;
+  --color-accent: #0f766e;
+  --color-income: #047857;
+  --color-expense: #b91c1c;
+  --color-transfer: #0369a1;
+  --color-success: #047857;
+  --color-danger: #b91c1c;
   --border-color: #d8e4e8;
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
   --shadow-md: 0 10px 30px rgba(15, 23, 42, 0.12);

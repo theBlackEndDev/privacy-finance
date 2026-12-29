@@ -1,4 +1,5 @@
 pub mod timestamps;
+pub mod serde_ext;
 pub mod ai_entities;
 pub mod ai_templates;
 pub mod ai_sql_builder;

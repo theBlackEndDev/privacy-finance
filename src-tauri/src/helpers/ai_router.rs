@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::AppResult;
 use crate::helpers::ai_engine::Engine;
-use crate::helpers::ai_entities::{date_period_single_day, end_of_month, prev_month, strip_punctuation};
+use crate::helpers::ai_entities::{date_period_single_day, end_of_month, matching_values, prev_month};
 use crate::models::ai_search::{CardType, DatePeriod, ExtractedEntities, IntentMatch, SearchIntent};
 
 /// The JSON object the model router emits (Locked decision D2).
@@ -299,21 +299,9 @@ fn lookup_named(conn: &Connection, table: &str, name: &str) -> Option<(String, S
     conn.query_row(&sql, [name], |r| Ok((r.get(0)?, r.get(1)?))).ok()
 }
 
-/// Same LIKE matching as the `TransactionSearch` builder uses on payee.
+/// Same whole-word matching as the SQL builder uses on payee.
 fn payee_matches(conn: &Connection, merchant: &str) -> bool {
-    let lower = merchant.trim().to_lowercase();
-    if lower.is_empty() {
-        return false;
-    }
-    let stripped = strip_punctuation(&lower);
-    conn.query_row(
-        "SELECT 1 FROM transactions WHERE payee IS NOT NULL AND \
-         (LOWER(payee) LIKE ?1 OR REPLACE(REPLACE(REPLACE(LOWER(payee), '''', ''), '.', ''), '-', '') LIKE ?2) \
-         LIMIT 1",
-        [format!("%{}%", lower), format!("%{}%", stripped)],
-        |_| Ok(()),
-    )
-    .is_ok()
+    matching_values(conn, "payee", merchant).is_ok_and(|payees| !payees.is_empty())
 }
 
 fn fmt(d: NaiveDate) -> String {

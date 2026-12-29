@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { aiModelApi, ModelStatus } from '../../api/ai_model';
 import { Button } from '../ui/Button';
 
@@ -9,10 +9,13 @@ export function AISearchSettings() {
   const [downloadedMB, setDownloadedMB] = useState(0);
   const [totalMB, setTotalMB] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const eventsReceived = useRef(false);
 
   useEffect(() => {
-    aiModelApi.status().then(setStatus);
+    aiModelApi.status().then((s) => {
+      setStatus(s);
+      // Settings was reopened during a download: show its progress, not the install button.
+      if (s.downloading) setDownloading(true);
+    });
   }, []);
 
   // Set up Tauri event listeners via ESM dynamic import
@@ -27,7 +30,6 @@ export function AISearchSettings() {
         if (cancelled) return;
 
         const unlisten1 = await listen('ai-model-download-progress', (event: any) => {
-          eventsReceived.current = true;
           const p = event.payload;
           setProgress(p.percent || 0);
           setDownloadedMB(Math.round((p.downloaded || 0) / 1024 / 1024));
@@ -37,7 +39,6 @@ export function AISearchSettings() {
         cleanup1 = unlisten1;
 
         const unlisten2 = await listen('ai-model-download-complete', (event: any) => {
-          eventsReceived.current = true;
           setDownloading(false);
           if (event.payload.success) {
             setProgress(100);
@@ -49,7 +50,7 @@ export function AISearchSettings() {
         if (cancelled) { unlisten2(); return; }
         cleanup2 = unlisten2;
       } catch {
-        // Not in Tauri environment — polling fallback will handle it
+        // Not in Tauri environment — no progress events
       }
     })();
 
@@ -60,44 +61,20 @@ export function AISearchSettings() {
     };
   }, []);
 
-  // Fallback: poll model status every 3s while downloading, in case events don't arrive
-  useEffect(() => {
-    if (!downloading) return;
-
-    const interval = setInterval(async () => {
-      // If we're already getting real events, don't poll
-      if (eventsReceived.current) return;
-
-      const s = await aiModelApi.status();
-      if (s.installed) {
-        setDownloading(false);
-        setProgress(100);
-        setStatus(s);
-        return;
-      }
-      // Check if model file is partially downloaded by checking size
-      if (s.modelSizeBytes && s.modelSizeBytes > 0) {
-        const pct = Math.min(99, Math.round((s.modelSizeBytes / 1_000_000_000) * 100));
-        setProgress(pct);
-        setDownloadedMB(Math.round(s.modelSizeBytes / 1024 / 1024));
-        setTotalMB(1000); // ~1GB estimate
-      }
-    }, 3000);
-
-    return () => clearInterval(interval);
-  }, [downloading]);
-
+  // The download call settles when the download ends, so it reports the outcome
+  // even if no event arrives.
   async function handleDownload() {
     setDownloading(true);
     setProgress(0);
     setError(null);
     setDownloadedMB(0);
     setTotalMB(0);
-    eventsReceived.current = false;
     try {
       await aiModelApi.download();
+      setStatus(await aiModelApi.status());
     } catch (e) {
       setError(String(e));
+    } finally {
       setDownloading(false);
     }
   }
@@ -137,7 +114,7 @@ export function AISearchSettings() {
             background: 'rgba(239,68,68,0.1)',
             borderRadius: 4,
           }}>
-            {error}
+            Download failed: {error}
           </div>
         )}
 
@@ -178,7 +155,9 @@ export function AISearchSettings() {
                 </div>
               </div>
             ) : (
-              <Button size="sm" onClick={handleDownload}>Install AI Search</Button>
+              <Button size="sm" onClick={handleDownload}>
+                {error ? 'Try again' : 'Install AI Search'}
+              </Button>
             )}
           </>
         ) : (

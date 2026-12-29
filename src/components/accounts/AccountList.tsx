@@ -110,7 +110,11 @@ function AccountRow({ account, balance, onEdit, onDelete, onClick }: AccountRowP
       onClick={onClick ? () => onClick(account) : undefined}
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
-      onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(account); } } : undefined}
+      onKeyDown={onClick ? (e) => {
+        // Keys pressed on Edit or Delete belong to those buttons, not to the row.
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(account); }
+      } : undefined}
     >
       <div>
         <div className={styles.name}>{account.name}</div>

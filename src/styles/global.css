@@ -45,7 +45,7 @@ body {
 
 /* Selection */
 ::selection {
-  background-color: var(--color-accent);
+  background-color: var(--color-accent-fill);
   color: white;
 }
 

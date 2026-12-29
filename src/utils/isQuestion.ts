@@ -1,6 +1,6 @@
 const QUESTION_WORDS = [
   'how', 'what', 'where', 'when', 'why', 'which', 'who',
-  'am', 'is', 'are', 'do', 'did', 'does', 'can',
+  'am', 'is', 'are', 'do', 'did', 'does', 'can', 'may',
   'show', 'list', 'tell', 'compare', 'find',
 ];
 

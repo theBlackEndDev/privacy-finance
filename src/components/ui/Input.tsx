@@ -1,4 +1,4 @@
-import { InputHTMLAttributes, forwardRef } from 'react';
+import { InputHTMLAttributes, forwardRef, useId } from 'react';
 import { cx } from '../../utils/classNames';
 import styles from './Input.module.css';
 
@@ -9,7 +9,9 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ label, error, className, id, ...props }, ref) => {
-    const inputId = id ?? label?.toLowerCase().replace(/\s+/g, '-');
+    // Unique per instance: two forms with the same label must not share an id.
+    const autoId = useId();
+    const inputId = id ?? autoId;
     return (
       <div className={styles.wrapper}>
         {label && <label className={styles.label} htmlFor={inputId}>{label}</label>}

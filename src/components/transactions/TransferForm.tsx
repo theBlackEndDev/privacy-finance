@@ -1,7 +1,7 @@
 import { useState, FormEvent } from 'react';
 import { Account, CreateTransferInput } from '../../types';
 import { transactionsApi } from '../../api/transactions';
-import { parseCurrency } from '../../utils/formatCurrency';
+import { parseCurrency, INVALID_AMOUNT } from '../../utils/formatCurrency';
 import { todayISO } from '../../utils/formatDate';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -29,6 +29,7 @@ export function TransferForm({ accounts, onSaved, onClose }: TransferFormProps) 
     if (fromId === toId) { setError('From and To accounts must be different'); return; }
     if (!amount) { setError('Amount is required'); return; }
     const cents = parseCurrency(amount);
+    if (cents === null) { setError(INVALID_AMOUNT); return; }
     if (cents <= 0) { setError('Amount must be greater than 0'); return; }
     setSaving(true);
     try {
@@ -54,15 +55,15 @@ export function TransferForm({ accounts, onSaved, onClose }: TransferFormProps) 
       <form className={styles.form} onSubmit={handleSubmit}>
         <div className={styles.row}>
           <div>
-            <label className={styles.selectLabel}>From</label>
-            <select className={styles.select} value={fromId} data-testid="transfer-from-account" onChange={(e) => setFromId(e.target.value)}>
+            <label htmlFor="transfer-from" className={styles.selectLabel}>From</label>
+            <select id="transfer-from" className={styles.select} value={fromId} data-testid="transfer-from-account" onChange={(e) => setFromId(e.target.value)}>
               {active.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </div>
           <div className={styles.arrow}>→</div>
           <div>
-            <label className={styles.selectLabel}>To</label>
-            <select className={styles.select} value={toId} data-testid="transfer-to-account" onChange={(e) => setToId(e.target.value)}>
+            <label htmlFor="transfer-to" className={styles.selectLabel}>To</label>
+            <select id="transfer-to" className={styles.select} value={toId} data-testid="transfer-to-account" onChange={(e) => setToId(e.target.value)}>
               {active.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </div>

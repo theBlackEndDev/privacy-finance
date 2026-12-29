@@ -11,14 +11,15 @@ export function BudgetStatusCard({ data }: { data: BudgetStatusCardData }) {
       ) : (
         <div className={styles.budgetList}>
           {data.items.map((item, i) => {
-            const pct = item.budgeted > 0 ? (item.spent / item.budgeted) * 100 : 0;
-            const over = item.spent > item.budgeted;
+            const limit = item.spent + item.available; // budgeted plus rollover
+            const over = item.available < 0;
+            const pct = limit > 0 ? (item.spent / limit) * 100 : over ? 100 : 0;
             return (
               <div key={i} className={styles.budgetItem}>
                 <div className={styles.budgetHeader}>
                   <span style={{ color: item.color }}>{item.categoryName}</span>
                   <span className={over ? styles.overBudget : styles.meta}>
-                    {formatCurrency(item.spent)} / {formatCurrency(item.budgeted)}
+                    {formatCurrency(item.spent)} / {formatCurrency(limit)}
                   </span>
                 </div>
                 <div className={styles.progressTrack}>

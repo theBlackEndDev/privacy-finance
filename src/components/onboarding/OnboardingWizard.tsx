@@ -6,7 +6,7 @@ import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { ACCOUNT_TYPE_OPTIONS } from '../../utils/accountTypes';
-import { parseCurrency } from '../../utils/formatCurrency';
+import { parseCurrency, INVALID_AMOUNT } from '../../utils/formatCurrency';
 import { cx } from '../../utils/classNames';
 import styles from './OnboardingWizard.module.css';
 
@@ -38,13 +38,15 @@ export function OnboardingWizard({ categories, onComplete }: OnboardingWizardPro
       setError('Account name is required');
       return;
     }
+    const cents = openingBalance.trim() === '' ? 0 : parseCurrency(openingBalance);
+    if (cents === null) { setError(INVALID_AMOUNT); return; }
     setSaving(true);
     setError('');
     try {
       await accountsApi.create({
         name: name.trim(),
         type,
-        openingBalance: parseCurrency(openingBalance),
+        openingBalance: cents,
       });
       setStep(STEPS.CATEGORIES);
     } catch (err) {
@@ -87,8 +89,9 @@ export function OnboardingWizard({ categories, onComplete }: OnboardingWizardPro
           />
 
           <div>
-            <label className={styles.selectLabel}>Account Type</label>
+            <label htmlFor="onboarding-type" className={styles.selectLabel}>Account Type</label>
             <select
+              id="onboarding-type"
               className={styles.select}
               value={type}
               onChange={(e) => { setType(e.target.value as Account['type']); setError(''); }}

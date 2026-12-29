@@ -4,7 +4,7 @@ import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Modal } from '../ui/Modal';
 import { Tooltip } from '../ui/Tooltip';
-import { parseCurrency } from '../../utils/formatCurrency';
+import { parseCurrency, INVALID_AMOUNT } from '../../utils/formatCurrency';
 import { ACCOUNT_TYPE_OPTIONS } from '../../utils/accountTypes';
 import styles from './AccountForm.module.css';
 
@@ -26,12 +26,14 @@ export function AccountForm({ account, onSave, onClose }: AccountFormProps) {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!name.trim()) { setError('Name is required'); return; }
+    const cents = openingBalance.trim() === '' ? 0 : parseCurrency(openingBalance);
+    if (cents === null) { setError(INVALID_AMOUNT); return; }
     setSaving(true);
     try {
       await onSave({
         name: name.trim(),
         type: type as Account['type'],
-        openingBalance: parseCurrency(openingBalance),
+        openingBalance: cents,
       });
       onClose();
     } catch (err) {

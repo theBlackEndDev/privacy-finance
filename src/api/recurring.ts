@@ -15,4 +15,6 @@ export const recurringApi = {
   toggleActive: (id: string) => invoke<RecurringTransaction>('toggle_recurring_active', { id }),
   checkDue: () => invoke<DueRecurringItem[]>('check_due_recurring', {}, []),
   generateAll: () => invoke<GenerateResult>('generate_recurring_transactions', {}),
+  autoPost: () =>
+    invoke<GenerateResult>('auto_post_recurring', {}, { generatedCount: 0, itemsProcessed: 0 }),
 };

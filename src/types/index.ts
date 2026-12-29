@@ -60,6 +60,7 @@ export interface UpdateCategoryInput {
   icon?: string;
   sortOrder?: number;
   isArchived?: boolean;
+  groupId?: string | null;
 }
 
 // ── Transactions ──────────────────────────────────────────────────
@@ -153,6 +154,7 @@ export interface AccountBalance {
   accountName: string;
   accountType: string;
   balance: number; // cents
+  isArchived: boolean;
 }
 
 export interface DashboardData {
@@ -180,7 +182,7 @@ export interface ImportInput {
   accountId: string;
   mappings: ColumnMapping[];
   dateFormat: string;
-  amountFormat: string; // 'single' | 'debit_credit'
+  amountFormat: string; // 'single' | 'single_flipped' | 'debit_credit'
   profileId?: string | null;
 }
 
@@ -199,7 +201,7 @@ export interface ImportResult {
 export interface ImportProfile {
   id: string;
   name: string;
-  mapping: string; // JSON string
+  mapping: string; // JSON: { mappings, dateFormat, amountFormat }, or only the mappings array in old profiles
   createdAt: string;
 }
 
@@ -222,6 +224,7 @@ export interface RecurringTransaction {
   nextDate: string;
   isActive: boolean;
   autoPost: boolean;
+  isDebt: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -232,12 +235,13 @@ export interface CreateRecurringInput {
   description?: string;
   amount: number;
   kind: 'income' | 'expense' | 'transfer';
-  categoryId?: string;
-  transferToAccountId?: string;
+  categoryId?: string | null;
+  transferToAccountId?: string | null;
   frequency: Frequency;
   startDate: string;
-  endDate?: string;
+  endDate?: string | null;
   autoPost?: boolean;
+  isDebt?: boolean;
 }
 
 export interface UpdateRecurringInput {
@@ -246,14 +250,15 @@ export interface UpdateRecurringInput {
   description?: string;
   amount?: number;
   kind?: string;
-  categoryId?: string;
-  transferToAccountId?: string;
+  categoryId?: string | null;
+  transferToAccountId?: string | null;
   frequency?: string;
   startDate?: string;
-  endDate?: string;
+  endDate?: string | null;
   nextDate?: string;
   isActive?: boolean;
   autoPost?: boolean;
+  isDebt?: boolean;
 }
 
 export interface DueRecurringItem {
@@ -264,6 +269,44 @@ export interface DueRecurringItem {
 export interface GenerateResult {
   generatedCount: number;
   itemsProcessed: number;
+}
+
+// ── Debt Payoff ──────────────────────────────────────────────────
+
+export type DebtKind = 'credit_card' | 'car_loan' | 'personal_loan' | 'student_loan' | 'mortgage' | 'other';
+
+/** Rates are thousandths of a percent (22.99% = 22990). Amounts are cents. */
+export interface DebtInput {
+  name: string;
+  kind: DebtKind;
+  accountId: string | null;
+  payee: string | null;
+  balance: number;
+  balanceDate: string;
+  aprMilli: number;
+  minPayment: number;
+  /** What this debt adds to the fixed monthly total, kept after it is paid off. */
+  basePayment: number;
+  monthlyCharges: number;
+  promoAprMilli: number | null;
+  promoEndDate: string | null;
+}
+
+export interface Debt extends DebtInput {
+  id: string;
+  paidThisMonth: number;
+  /** The part of paidThisMonth that balance already includes. */
+  paidInBalance: number;
+}
+
+export interface DebtSuggestion {
+  name: string;
+  kind: DebtKind;
+  accountId: string | null;
+  payee: string | null;
+  balance: number;
+  payment: number;
+  monthlyCharges: number;
 }
 
 // ── Search ────────────────────────────────────────────────────────
@@ -590,4 +633,4 @@ export interface AISearchResult {
 
 // ── Views ─────────────────────────────────────────────────────────
 
-export type View = 'dashboard' | 'accounts' | 'account-detail' | 'transactions' | 'categories' | 'import' | 'recurring' | 'budgets' | 'rules' | 'reports' | 'reconciliation';
+export type View = 'dashboard' | 'accounts' | 'account-detail' | 'transactions' | 'categories' | 'import' | 'recurring' | 'budgets' | 'debts' | 'rules' | 'reports' | 'reconciliation';
