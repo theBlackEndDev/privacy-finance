@@ -244,6 +244,8 @@ try {
       window.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return now; } };`,
     `${TODAY}T10:00:00`);
     await steady();
+    // The backend uses the real clock: once a recurring date has passed, a pop-up covers the pictures.
+    assert.equal(await count('[data-testid=modal]'), 0, 'a pop-up is open. Move the dates in this script forward.');
   }
 
   const open = (view) => click(`[data-testid=nav-${view}]`);
