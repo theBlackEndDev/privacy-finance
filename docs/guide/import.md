@@ -34,13 +34,15 @@ Does it look like your bank's list? Then click **Map Columns →**.
 
 ## 4. Tell the app what each column means
 
-Your bank picks its own names for the columns, so you match them up. The app makes a guess first. Check three things:
+Your bank picks its own names for the columns, so you match them up. The app makes a guess first. Check these things:
 
 1. **The column with store names** should say **Payee**. *Payee* means who got the money. Banks often call this column
    "Description", so you may need to change it.
 2. **Date format** should look like the dates in your file. For dates like 01/31/2027, pick **MM/DD/YYYY**.
 3. **The money column** should say **Amount (single)**. If your file has one column for money out and one for money in,
    use **Debit (outflow)** and **Credit (inflow)**.
+4. **Is this a credit card file?** Look at something you bought. If its amount has no minus sign, set **Amount format** to
+   **Single column (positive = expense)**.
 
 ![Step 3 with Description matched to Payee and the date format set](images/import-3-map.png)
 
@@ -67,14 +69,16 @@ In our example, we started with $2,000.00. After the file, we have **$3,348.80**
 ## Something went wrong?
 
 **Undo it.** On the results page, click **Undo Import**. Everything from that file goes away, and you can try again.
-You can only do this before you leave the results page.
+You can only do this before you leave the results page, so look at the numbers first.
 
 **Every row is an error.** The date format is probably wrong. Go through the steps again and pick the one that looks like
 the dates in your file.
 
-**Things you bought on a credit card are green.** Some card companies write purchases as plus numbers. The app needs a
-minus sign for money you spent, so it reads them as money you got. Click **Undo Import**. Then check whether your card's
-website has another download with separate debit and credit columns.
+**Things you bought on a credit card are green.** Some card companies write purchases as plus numbers, so the app thinks
+you got that money. To fix it, use **Undo Import** and go through the steps again. In step 3, set **Amount format** to
+**Single column (positive = expense)**.
+
+![Step 3 with the amount format set to positive = expense](images/import-card-flip.png)
 
 **The balance doesn't match.** Your opening balance may be from a different day than the first day in the file. Click
 **Accounts**, then **Edit**, and fix the opening balance.

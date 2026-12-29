@@ -30,7 +30,7 @@ pub struct ImportInput {
     pub mappings: Vec<ColumnMapping>,
     /// strftime-compatible format string, e.g. "%m/%d/%Y"
     pub date_format: String,
-    /// "single" | "debit_credit"
+    /// "single" | "single_flipped" (positive = expense) | "debit_credit"
     pub amount_format: String,
     pub profile_id: Option<String>,
 }

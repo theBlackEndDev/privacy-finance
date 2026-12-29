@@ -173,6 +173,7 @@ export function ColumnMappingStep({ headers, profiles, onBack, onNext, onProfile
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>Amount format</div>
             <select style={selectStyle} value={amountFormat} onChange={e => setAmountFormat(e.target.value)}>
               <option value="single">Single column (negative = expense)</option>
+              <option value="single_flipped">Single column (positive = expense)</option>
               <option value="debit_credit">Debit / Credit columns</option>
             </select>
           </div>

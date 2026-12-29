@@ -125,11 +125,11 @@ try {
   const csv = join(ROOT, 'docs/guide/examples/bank-example.csv');
 
   // Freeze today's date, use the light theme, and answer the file picker with the example file.
-  await run(`const Real = Date, now = new Real(args[0]).getTime();
+  await run(`window.docsFile = args[1]; const Real = Date, now = new Real(args[0]).getTime();
     window.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return now; } };
     const realFetch = window.fetch;
     window.fetch = (url, init) => decodeURIComponent(String(url)).includes('plugin:dialog|open')
-      ? Promise.resolve(new Response(JSON.stringify(args[1]), { headers: { 'content-type': 'application/json', 'Tauri-Response': 'ok' } }))
+      ? Promise.resolve(new Response(JSON.stringify(window.docsFile), { headers: { 'content-type': 'application/json', 'Tauri-Response': 'ok' } }))
       : realFetch(url, init);
     document.documentElement.setAttribute('data-theme', 'light');`, TODAY, csv);
 
@@ -257,6 +257,25 @@ try {
   await click('[data-testid=nav-debts]');
   await includes('[data-testid="debt-row-Blue Card"]', '$150.00 paid so far');
   await shot('debt-paid', { ring: '[data-testid="debt-row-Blue Card"] td:nth-child(4)', crop: 'section:has([data-testid^=debt-row])' });
+
+  // A card file that lists purchases as plus numbers.
+  await run('window.docsFile = args[0]', join(ROOT, 'docs/guide/examples/card-example.csv'));
+  await click('[data-testid=nav-import]');
+  await click('text=Browse…');
+  await fill('[data-testid=main-content] select', 'Green Card');
+  await click('text=Preview →');
+  await click('text=Map Columns →');
+  await fill('[data-testid=main-content] tbody tr:nth-child(2) select', 'Payee');
+  await run(`const all = [...document.querySelectorAll('[data-testid=main-content] select')];
+    all.find((s) => s.value === '%Y-%m-%d').id = 'docs-date-format'; all.find((s) => s.value === 'single').id = 'docs-amount-format';`);
+  await fill('#docs-date-format', 'MM/DD/YYYY');
+  await fill('#docs-amount-format', 'Single column (positive = expense)');
+  await shot('import-card-flip', { ring: '#docs-amount-format' });
+  await click('text=Import →');
+  assert.equal(await importCounts(), '3 Imported 0 Duplicates 0 Errors');
+  // $1,500.00 owed + $18.40 + $45.00 - $60.00 paid
+  await click('[data-testid=nav-accounts]');
+  await includes('[data-testid=main-content]', '-$1,503.40');
 } finally {
   app.kill();
 }

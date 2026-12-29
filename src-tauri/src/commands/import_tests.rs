@@ -309,6 +309,42 @@ mod tests {
     }
 
     #[test]
+    fn import_flips_signs_for_cards_that_list_purchases_as_positive() {
+        use crate::commands::import::import_csv_inner;
+        use crate::db::migrations::run_migrations;
+        use crate::models::import::ImportInput;
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO accounts (id, name, type, currency_code, opening_balance, sort_order, created_at, updated_at)
+             VALUES ('card', 'Card', 'credit_card', 'USD', 0, 0, '', '')",
+            [],
+        ).unwrap();
+        let f = write_temp_csv(b"date,payee,amount\n2027-01-03,Book Nook,18.40\n2027-01-10,Payment,-60.00\n");
+        let map = |c: &str| ColumnMapping { csv_column: c.into(), field: c.into() };
+        let import = || import_csv_inner(&conn, ImportInput {
+            file_path: f.path().to_str().unwrap().into(),
+            account_id: "card".into(),
+            mappings: vec![map("date"), map("payee"), map("amount")],
+            date_format: "%Y-%m-%d".into(),
+            amount_format: "single_flipped".into(),
+            profile_id: None,
+        }).unwrap();
+
+        assert_eq!(import().imported, 2);
+        let rows: Vec<(String, String, i64)> = conn
+            .prepare("SELECT payee, kind, amount FROM transactions ORDER BY date").unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+            .collect::<Result<_, _>>().unwrap();
+        assert_eq!(rows, [
+            ("Book Nook".into(), "expense".into(), 1840),
+            ("Payment".into(), "income".into(), 6000),
+        ]);
+        assert_eq!(import().duplicates, 2);
+    }
+
+    #[test]
     fn import_keeps_identical_rows_and_dedupes_reimport() {
         use crate::commands::import::import_csv_inner;
         use crate::db::migrations::{run_migrations, seed_test_data};

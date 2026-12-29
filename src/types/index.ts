@@ -180,7 +180,7 @@ export interface ImportInput {
   accountId: string;
   mappings: ColumnMapping[];
   dateFormat: string;
-  amountFormat: string; // 'single' | 'debit_credit'
+  amountFormat: string; // 'single' | 'single_flipped' | 'debit_credit'
   profileId?: string | null;
 }
 

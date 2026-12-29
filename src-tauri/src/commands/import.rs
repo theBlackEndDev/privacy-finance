@@ -430,6 +430,8 @@ pub(crate) fn import_csv_inner(conn: &rusqlite::Connection, input: ImportInput) 
                     continue;
                 }
                 match parse_amount(amt_str) {
+                    // Many card companies write purchases as positive amounts.
+                    Ok(v) if input.amount_format == "single_flipped" => -v,
                     Ok(v) => v,
                     Err(e) => { errors.push(ImportRowError { row: row_idx + 2, message: e }); continue; }
                 }
