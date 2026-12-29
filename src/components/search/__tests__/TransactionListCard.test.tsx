@@ -17,7 +17,8 @@ describe('TransactionListCard', () => {
           transactions: [tx('a', 'expense', 3000), tx('b', 'income', 9000)],
           total: 3000,
           count: 2,
-          ...{ spent: 3000, received: 9000 },
+          spent: 3000,
+          received: 9000,
         }}
       />,
     );
@@ -36,7 +37,8 @@ describe('TransactionListCard', () => {
           transactions: rows,
           total: 2500,
           count: 25,
-          ...{ spent: 2500, received: 0 },
+          spent: 2500,
+          received: 0,
         }}
       />,
     );
@@ -48,7 +50,7 @@ describe('TransactionListCard', () => {
   it('shows recurring rows as money out with a monthly total', () => {
     render(
       <TransactionListCard
-        data={{ type: 'transactionList', label: 'Active Subscriptions', transactions: [tx('a', 'recurring', 1200)], total: 5200, count: 1 }}
+        data={{ type: 'transactionList', label: 'Active Subscriptions', transactions: [tx('a', 'recurring', 1200)], total: 5200, spent: 0, received: 0, count: 1 }}
       />,
     );
     expect(screen.getByText('-$12.00')).toBeInTheDocument();

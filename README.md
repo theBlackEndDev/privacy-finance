@@ -189,7 +189,7 @@ source "$HOME/.cargo/env"
 
 **3. Node.js** (v18 or later)
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install -y nodejs
 ```
 
