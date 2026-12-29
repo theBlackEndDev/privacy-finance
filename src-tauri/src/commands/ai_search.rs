@@ -154,7 +154,7 @@ fn answer_from_match(
     conn: &rusqlite::Connection,
     start: std::time::Instant,
 ) -> AppResult<AISearchResult> {
-    let queries = ai_sql_builder::build_query(&intent_match);
+    let queries = ai_sql_builder::build_query(&intent_match, conn)?;
     let (card_data, text_answer) = ai_result_formatter::execute_and_format(
         &queries, &intent_match, conn
     )?;
@@ -201,18 +201,14 @@ pub(crate) fn try_payee_fallback(query: &str, entities: &mut ExtractedEntities, 
     let q = query.trim().to_lowercase().replace('?', "");
     let subject = extract_subject(&q)?;
 
-    // Match with punctuation stripped so "trader joes" finds "Trader Joe's"
-    let mut stmt = conn.prepare(
-        "SELECT DISTINCT payee FROM transactions WHERE payee != '' AND payee IS NOT NULL
-         AND (LOWER(payee) LIKE ?1 OR REPLACE(REPLACE(REPLACE(LOWER(payee), '''', ''), '.', ''), '-', '') LIKE ?2) LIMIT 5"
-    ).ok()?;
-    let pattern = format!("%{}%", subject);
-    let pattern_stripped = format!("%{}%", ai_entities::strip_punctuation(&subject));
-    let payees: Vec<String> = stmt.query_map(rusqlite::params![pattern, pattern_stripped], |row| row.get(0))
-        .ok()?.filter_map(|r| r.ok()).collect();
+    // Whole words, punctuation aside, so "trader joes" finds "Trader Joe's"
+    let payees = ai_entities::matching_values(conn, "payee", &subject).ok()?;
 
     if !payees.is_empty() {
-        entities.merchant = Some(payees[0].clone());
+        entities.merchant.get_or_insert_with(|| match payees.as_slice() {
+            [only] => only.clone(),
+            _ => subject.clone(),
+        });
         return Some((
             IntentMatch {
                 intent: SearchIntent::TransactionSearch,
@@ -224,7 +220,7 @@ pub(crate) fn try_payee_fallback(query: &str, entities: &mut ExtractedEntities, 
     }
 
     if q.contains("spend") || q.contains("spent") || q.contains("how much") || q.contains("show") || q.contains("how many") || q.contains("did i go") {
-        entities.merchant = Some(subject.clone());
+        entities.merchant.get_or_insert(subject);
         return Some((
             IntentMatch {
                 intent: SearchIntent::TransactionSearch,

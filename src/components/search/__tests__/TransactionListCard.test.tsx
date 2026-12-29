@@ -17,12 +17,32 @@ describe('TransactionListCard', () => {
           transactions: [tx('a', 'expense', 3000), tx('b', 'income', 9000)],
           total: 3000,
           count: 2,
+          ...{ spent: 3000, received: 9000 },
         }}
       />,
     );
     expect(screen.getByText('-$30.00')).toBeInTheDocument();
     expect(screen.getByText('+$90.00')).toBeInTheDocument();
     expect(screen.getByText('2 transactions — Spent: $30.00 · Received: $90.00')).toBeInTheDocument();
+  });
+
+  it('shows totals over all matches and says only the first 20 are listed', () => {
+    const rows = Array.from({ length: 20 }, (_, i) => tx(`row${i}`, 'expense', 100));
+    render(
+      <TransactionListCard
+        data={{
+          type: 'transactionList',
+          label: 'Matching transactions',
+          transactions: rows,
+          total: 2500,
+          count: 25,
+          ...{ spent: 2500, received: 0 },
+        }}
+      />,
+    );
+    expect(screen.getByText('row19')).toBeInTheDocument();
+    expect(screen.getByText('25 transactions — Total: $25.00')).toBeInTheDocument();
+    expect(screen.getByText('Only the first 20 are listed.')).toBeInTheDocument();
   });
 
   it('shows recurring rows as money out with a monthly total', () => {

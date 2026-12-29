@@ -100,6 +100,9 @@ pub enum CardData {
     TransactionList {
         transactions: Vec<TransactionItem>,
         total: i64,
+        /// Sums over every match, also the ones not listed.
+        spent: i64,
+        received: i64,
         count: i64,
         label: String,
     },

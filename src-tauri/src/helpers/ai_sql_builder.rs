@@ -1,6 +1,8 @@
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, Duration, NaiveDate};
+use rusqlite::Connection;
 
-use crate::helpers::ai_entities::{end_of_month, prev_month};
+use crate::error::AppResult;
+use crate::helpers::ai_entities::{end_of_month, matching_values, prev_month};
 use crate::models::ai_search::{DatePeriod, ExtractedEntities, IntentMatch, SearchIntent};
 
 pub struct BuiltQuery {
@@ -17,13 +19,13 @@ const LINES: &str = "(SELECT id, account_id, date, payee, description, kind, cat
                        FROM transactions p JOIN transaction_splits ts ON ts.transaction_id = p.id
                        WHERE p.is_split = 1)";
 
-pub fn build_query(intent_match: &IntentMatch) -> Vec<BuiltQuery> {
+pub fn build_query(intent_match: &IntentMatch, conn: &Connection) -> AppResult<Vec<BuiltQuery>> {
     let e = &intent_match.entities;
     let today = chrono::Local::now().date_naive();
 
-    match intent_match.intent {
+    Ok(match intent_match.intent {
         SearchIntent::SpendingTotal | SearchIntent::SpendingByCategory | SearchIntent::CategoryDetail => {
-            let (where_str, params) = filtered("t.kind = 'expense'", e, e.date_period.as_ref());
+            let (where_str, params) = filtered(conn, "t.kind = 'expense'", e, e.date_period.as_ref())?;
 
             let mut queries = vec![];
 
@@ -59,10 +61,11 @@ pub fn build_query(intent_match: &IntentMatch) -> Vec<BuiltQuery> {
                 });
             }
 
-            // Grand total for percentage calculation: same filters without the category
-            if e.wants_percentage && e.category_id.is_some() {
-                let all = ExtractedEntities { category_id: None, ..e.clone() };
-                let (total_where, total_params) = filtered("t.kind = 'expense'", &all, e.date_period.as_ref());
+            // Grand total for percentage calculation: same filters without category and merchant
+            if e.wants_percentage && (e.category_id.is_some() || e.merchant.is_some()) {
+                let all = ExtractedEntities { category_id: None, merchant: None, ..e.clone() };
+                let (total_where, total_params) =
+                    filtered(conn, "t.kind = 'expense'", &all, e.date_period.as_ref())?;
                 queries.push(BuiltQuery {
                     sql: format!("SELECT COALESCE(SUM(ABS(t.amount)), 0) FROM {LINES} t WHERE {total_where}"),
                     params: total_params,
@@ -77,17 +80,17 @@ pub fn build_query(intent_match: &IntentMatch) -> Vec<BuiltQuery> {
             [current, previous]
                 .iter()
                 .map(|period| {
-                    let (where_str, params) = filtered("t.kind = 'expense'", e, Some(period));
-                    BuiltQuery {
+                    let (where_str, params) = filtered(conn, "t.kind = 'expense'", e, Some(period))?;
+                    Ok(BuiltQuery {
                         sql: format!("SELECT COALESCE(SUM(ABS(t.amount)), 0) FROM {LINES} t WHERE {where_str}"),
                         params,
-                    }
+                    })
                 })
-                .collect()
+                .collect::<AppResult<_>>()?
         }
 
         SearchIntent::IncomeTotal => {
-            let (where_str, params) = filtered("t.kind = 'income'", e, e.date_period.as_ref());
+            let (where_str, params) = filtered(conn, "t.kind = 'income'", e, e.date_period.as_ref())?;
             vec![BuiltQuery {
                 sql: format!(
                     "SELECT COALESCE(SUM(ABS(t.amount)), 0) as total, COUNT(DISTINCT t.id) as count
@@ -124,6 +127,16 @@ pub fn build_query(intent_match: &IntentMatch) -> Vec<BuiltQuery> {
             let month = e.date_period.as_ref()
                 .and_then(|dp| parse_date(&dp.start_date))
                 .unwrap_or(today);
+            let mut params = vec![
+                month.format("%Y-%m%%").to_string(),
+                month.year().to_string(),
+                month.month().to_string(),
+            ];
+            let mut only_category = "";
+            if let Some(ref category_id) = e.category_id {
+                params.push(category_id.clone());
+                only_category = "AND bi.category_id = ?4";
+            }
             vec![BuiltQuery {
                 sql: format!(
                     "SELECT c.name, c.color, bi.budgeted, COALESCE(s.spent, 0) as spent, bi.rollover_amount
@@ -133,31 +146,26 @@ pub fn build_query(intent_match: &IntentMatch) -> Vec<BuiltQuery> {
                       LEFT JOIN (SELECT category_id, SUM(amount) AS spent FROM {LINES}
                                  WHERE kind = 'expense' AND date LIKE ?1
                                  GROUP BY category_id) s ON s.category_id = bi.category_id
-                      WHERE b.year = ?2 AND b.month = ?3
+                      WHERE b.year = ?2 AND b.month = ?3 {only_category}
                       ORDER BY spent DESC"
                 ),
-                params: vec![
-                    month.format("%Y-%m%%").to_string(),
-                    month.year().to_string(),
-                    month.month().to_string(),
-                ],
+                params,
             }]
         }
 
         SearchIntent::TransactionSearch => {
+            // A listed row may name the merchant in its description instead of its payee.
+            let any_merchant = ExtractedEntities { merchant: None, ..e.clone() };
             let (mut where_str, mut params) =
-                filtered("t.kind != 'transfer'", e, e.date_period.as_ref());
+                filtered(conn, "t.kind != 'transfer'", &any_merchant, e.date_period.as_ref())?;
 
             if let Some(ref merchant) = e.merchant {
-                let stripped = crate::helpers::ai_entities::strip_punctuation(&merchant.to_lowercase());
-                let idx = params.len() + 1;
-                let idx2 = idx + 1;
-                where_str.push_str(&format!(
-                    " AND (LOWER(t.payee) LIKE ?{idx} OR LOWER(t.description) LIKE ?{idx} \
-                     OR REPLACE(REPLACE(REPLACE(LOWER(t.payee), '''', ''), '.', ''), '-', '') LIKE ?{idx2})"
-                ));
-                params.push(format!("%{}%", merchant.to_lowercase()));
-                params.push(format!("%{}%", stripped));
+                let mut either = Vec::new();
+                for column in ["payee", "description"] {
+                    params.push(serde_json::json!(matching_values(conn, column, merchant)?).to_string());
+                    either.push(format!("t.{column} IN (SELECT value FROM json_each(?{}))", params.len()));
+                }
+                where_str.push_str(&format!(" AND ({})", either.join(" OR ")));
             }
 
             // HAVING, so that with a category the threshold applies to the amount shown.
@@ -169,15 +177,23 @@ pub fn build_query(intent_match: &IntentMatch) -> Vec<BuiltQuery> {
                 having = format!("HAVING SUM(ABS(t.amount)) {op} CAST(?{} AS INTEGER)", params.len());
             }
 
-            vec![BuiltQuery {
-                sql: transaction_list_sql(e, &where_str, &having, "t.date DESC LIMIT 20"),
-                params,
-            }]
+            // The rows listed, then count and sum per kind over every match.
+            let every = transaction_list_sql(e, &where_str, &having, "t.date");
+            vec![
+                BuiltQuery {
+                    sql: transaction_list_sql(e, &where_str, &having, "t.date DESC LIMIT 20"),
+                    params: params.clone(),
+                },
+                BuiltQuery {
+                    sql: format!("SELECT kind, COUNT(*), SUM(ABS(amount)) FROM ({every}) GROUP BY kind"),
+                    params,
+                },
+            ]
         }
 
         SearchIntent::TopMerchants => {
             let (where_str, params) =
-                filtered("t.kind = 'expense' AND t.payee != ''", e, e.date_period.as_ref());
+                filtered(conn, "t.kind = 'expense' AND t.payee != ''", e, e.date_period.as_ref())?;
             vec![BuiltQuery {
                 sql: format!(
                     "SELECT t.payee, NULL, SUM(ABS(t.amount)) as total
@@ -188,7 +204,7 @@ pub fn build_query(intent_match: &IntentMatch) -> Vec<BuiltQuery> {
         }
 
         SearchIntent::TopExpenses => {
-            let (where_str, params) = filtered("t.kind = 'expense'", e, e.date_period.as_ref());
+            let (where_str, params) = filtered(conn, "t.kind = 'expense'", e, e.date_period.as_ref())?;
             vec![BuiltQuery {
                 sql: transaction_list_sql(e, &where_str, "", "SUM(ABS(t.amount)) DESC LIMIT 10"),
                 params,
@@ -211,11 +227,17 @@ pub fn build_query(intent_match: &IntentMatch) -> Vec<BuiltQuery> {
                 params,
             }]
         }
-    }
+    })
 }
 
-/// `base` plus the category, account and date filters that are set, on alias `t`.
-fn filtered(base: &str, e: &ExtractedEntities, period: Option<&DatePeriod>) -> (String, Vec<String>) {
+/// `base` plus the category, account, date and merchant filters that are set, on alias `t`.
+/// A merchant no payee matches leaves no rows.
+fn filtered(
+    conn: &Connection,
+    base: &str,
+    e: &ExtractedEntities,
+    period: Option<&DatePeriod>,
+) -> AppResult<(String, Vec<String>)> {
     let filters = [
         ("t.category_id =", e.category_id.as_ref()),
         ("t.account_id =", e.account_id.as_ref()),
@@ -230,7 +252,11 @@ fn filtered(base: &str, e: &ExtractedEntities, period: Option<&DatePeriod>) -> (
             where_str.push_str(&format!(" AND {clause} ?{}", params.len()));
         }
     }
-    (where_str, params)
+    if let Some(ref merchant) = e.merchant {
+        params.push(serde_json::json!(matching_values(conn, "payee", merchant)?).to_string());
+        where_str.push_str(&format!(" AND t.payee IN (SELECT value FROM json_each(?{}))", params.len()));
+    }
+    Ok((where_str, params))
 }
 
 /// One row per transaction. With a category filter the amount is the part in that category.
@@ -264,7 +290,7 @@ fn month_period(year: i32, month: u32, label: Option<&str>) -> Option<DatePeriod
 }
 
 /// The two periods a comparison covers, in the order the user gave them. Missing ones
-/// default to this month, and to the month (or year) before the first period.
+/// default to this month, and to the week, month or year before the first period.
 pub fn comparison_periods(e: &ExtractedEntities, today: NaiveDate) -> (DatePeriod, DatePeriod) {
     let current = e.date_period.clone()
         .or_else(|| month_period(today.year(), today.month(), Some("This month")))
@@ -273,6 +299,15 @@ pub fn comparison_periods(e: &ExtractedEntities, today: NaiveDate) -> (DatePerio
     let previous = e.comparison_period.clone()
         .or_else(|| {
             let start = parse_date(&current.start_date).unwrap_or(today);
+            if matches!(current.label.as_str(), "This week" | "Last week") {
+                let from = start - Duration::days(7);
+                let label = if current.label == "This week" {
+                    "Last week".to_string()
+                } else {
+                    format!("Week of {}", from.format("%Y-%m-%d"))
+                };
+                return Some(period(from, start - Duration::days(1), label));
+            }
             if current.label == start.year().to_string() {
                 let y = start.year() - 1;
                 return Some(period(
@@ -349,7 +384,7 @@ mod tests {
     }
 
     fn run(conn: &Connection, im: &IntentMatch) -> (CardData, String) {
-        execute_and_format(&build_query(im), im, conn).unwrap()
+        execute_and_format(&build_query(im, conn).unwrap(), im, conn).unwrap()
     }
 
     fn intent(intent: SearchIntent, entities: ExtractedEntities) -> IntentMatch {
@@ -637,5 +672,222 @@ mod tests {
         let (card, _) = ask(&conn, "what is the balance of visa card");
         let CardData::AccountSummary { accounts, net_worth } = card else { panic!("not accounts") };
         assert_eq!((accounts.len(), net_worth), (1, -1_000));
+    }
+
+    /// Question → the answer's sentence, amount and count.
+    fn spent(conn: &Connection, question: &str) -> (String, i64, i64) {
+        let (card, text) = ask(conn, question);
+        let (amount, count) = total(card);
+        (text, amount, count)
+    }
+
+    fn merchants_db() -> Connection {
+        let conn = db();
+        tx(&conn, "1", "chk", "2026-01-01", 1_599, "expense", Some("Subscriptions"), "Netflix");
+        tx(&conn, "2", "chk", "2026-01-02", 4_000, "expense", Some("Food"), "Aldi");
+        tx(&conn, "3", "chk", "2026-01-03", 500, "expense", Some("Shopping"), "Aldi");
+        tx(&conn, "4", "visa", "2026-01-04", 90_000, "expense", Some("Housing"), "Landlord");
+        conn
+    }
+
+    #[test]
+    fn spending_at_a_payee_counts_only_that_payee() {
+        let conn = merchants_db();
+        for q in ["How much did I spend at Netflix?", "how much did i spend on netflix", "how much did i pay netflix"] {
+            let (text, amount, count) = spent(&conn, q);
+            assert_eq!((amount, count), (1_599, 1), "{q}");
+            assert_eq!(text, "You spent $15.99 at Netflix (1 transactions)", "{q}");
+        }
+        assert_eq!(spent(&conn, "How much did I spend at Aldi?").1, 4_500);
+        assert_eq!(spent(&conn, "how much did i spend on food at aldi").0, "You spent $40.00 on food at Aldi (1 transactions)");
+        // without a merchant it is still the total
+        assert_eq!(spent(&conn, "how much did i spend").1, 96_099);
+
+        let e = extract_entities("how much did i spend at aldi", &conn);
+        let (im, _) = detect_intent("how much did i spend at aldi", &e).unwrap();
+        assert_eq!(crate::helpers::ai_result_formatter::describe_intent(&im), "Spending at Aldi");
+    }
+
+    #[test]
+    fn spending_at_an_unknown_merchant_finds_nothing() {
+        let conn = merchants_db();
+        let (text, amount, count) = spent(&conn, "How much did I spend at Xyz?");
+        assert_eq!((text.as_str(), amount, count), ("No spending found for Xyz", 0, 0));
+        assert_eq!(
+            spent(&conn, "how much did i spend at Uncle Bob's last month").0,
+            "No spending found for Uncle Bob's last month"
+        );
+        assert_eq!(spent(&conn, "how much did i spend on food at Xyz").0, "No spending found for Xyz in Food");
+        let (card, text) = ask(&conn, "compare spending at Xyz this month vs last month");
+        assert!(matches!(card, CardData::Comparison { current_amount: 0, previous_amount: 0, .. }));
+        assert!(text.starts_with("No spending found for Xyz in "), "{text}");
+        // "at" that names no merchant
+        for q in [
+            "how much did i spend at all",
+            "how much did i spend at the moment",
+            "how much did i spend at restaurants",
+            "how much did i spend at the grocery store",
+        ] {
+            assert_eq!(extract_entities(q, &conn).merchant, None, "{q}");
+        }
+    }
+
+    #[test]
+    fn part_of_a_payee_name_covers_every_such_payee() {
+        let conn = db();
+        tx(&conn, "1", "chk", "2026-01-01", 3_000, "expense", None, "Amazon Marketplace");
+        tx(&conn, "2", "chk", "2026-01-02", 1_000, "expense", None, "AMAZON.COM*AB12");
+        tx(&conn, "3", "chk", "2026-01-03", 7_000, "expense", None, "Amazonia Cafe");
+        let (text, amount, count) = spent(&conn, "how much did i spend at Amazon");
+        assert_eq!((amount, count), (4_000, 2));
+        assert_eq!(text, "You spent $40.00 at Amazon (Amazon Marketplace, AMAZON.COM*AB12) (2 transactions)");
+        assert_eq!(spent(&conn, "how much did i spend on amazon").1, 4_000);
+    }
+
+    #[test]
+    fn a_payee_name_is_not_read_as_a_category() {
+        let conn = db();
+        tx(&conn, "1", "chk", "2026-01-01", 3_000, "expense", Some("Shopping"), "Home Depot");
+        tx(&conn, "2", "chk", "2026-01-02", 9_000, "expense", Some("Food"), "Food");
+        assert_eq!(spent(&conn, "how much did i spend at home depot").1, 3_000);
+        // a payee called like a category needs "at"
+        assert_eq!(extract_entities("how much did i spend on food", &conn).merchant, None);
+        assert_eq!(extract_entities("how much did i spend at food", &conn).merchant.as_deref(), Some("Food"));
+    }
+
+    #[test]
+    fn short_payees_match_whole_words_only() {
+        let conn = db();
+        for (id, payee) in [("1", "BP"), ("2", "H&M"), ("3", "Ace"), ("4", "Lidl"), ("5", "X")] {
+            tx(&conn, id, "chk", "2026-01-01", 1_000, "expense", None, payee);
+        }
+        for q in [
+            "how much did i spend",
+            "how much space did the subprime loan take",
+            "did i spend anything",
+            "show my biggest expenses",
+        ] {
+            assert_eq!(extract_entities(q, &conn).merchant, None, "{q}");
+        }
+        for (q, payee) in [("spend at bp", "BP"), ("spend at h&m", "H&M"), ("spend at ace", "Ace"), ("spend at x", "X")] {
+            assert_eq!(extract_entities(q, &conn).merchant.as_deref(), Some(payee), "{q}");
+        }
+        assert_eq!(spent(&conn, "how much did i spend at ace").1, 1_000);
+    }
+
+    #[test]
+    fn transaction_search_matches_whole_words_in_payee_or_description() {
+        let conn = db();
+        tx(&conn, "1", "chk", "2026-01-01", 1_000, "expense", None, "BP");
+        tx(&conn, "2", "chk", "2026-01-02", 2_000, "expense", None, "Card");
+        tx(&conn, "3", "chk", "2026-01-03", 3_000, "expense", None, "Bank");
+        conn.execute_batch(
+            "UPDATE transactions SET description = 'BP fuel' WHERE id = '2';
+             UPDATE transactions SET description = 'subprime' WHERE id = '3';",
+        ).unwrap();
+        let (rows, sum) = list(ask(&conn, "show transactions at bp").0);
+        assert_eq!(rows.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["2", "1"]);
+        assert_eq!(sum, 3_000);
+    }
+
+    #[test]
+    fn a_payee_containing_vs_is_not_a_comparison() {
+        let conn = db();
+        tx(&conn, "1", "chk", "2026-01-01", 1_200, "expense", None, "CVS");
+        assert_eq!(spent(&conn, "how much did i spend at CVS").1, 1_200);
+    }
+
+    #[test]
+    fn budget_question_about_a_category_answers_only_it() {
+        let conn = db();
+        let now = Local::now().date_naive();
+        conn.execute(
+            "INSERT INTO budgets (id, year, month, created_at, updated_at) VALUES ('b', ?1, ?2, '', '')",
+            params![now.year(), now.month()],
+        ).unwrap();
+        for (id, name, budgeted) in [("f", "Food", 10_000), ("s", "Shopping", 1_000)] {
+            conn.execute(
+                "INSERT INTO budget_items (id, budget_id, category_id, budgeted, rollover_amount, created_at, updated_at)
+                 VALUES (?1, 'b', ?2, ?3, 0, '', '')",
+                params![id, cat(&conn, name), budgeted],
+            ).unwrap();
+        }
+        tx(&conn, "1", "chk", &today(), 5_000, "expense", Some("Food"), "Food");
+        tx(&conn, "2", "chk", &today(), 2_000, "expense", Some("Shopping"), "B");
+
+        let names = |q: &str| {
+            let (card, text) = ask(&conn, q);
+            let CardData::BudgetStatus { items, .. } = card else { panic!("not budget") };
+            (items.into_iter().map(|i| i.category_name).collect::<Vec<_>>(), text)
+        };
+        assert_eq!(names("Am I over budget on Food?"), (vec!["Food".to_string()], "Food is within budget for this month".to_string()));
+        assert_eq!(names("am i over budget on shopping").1, "Over budget on: Shopping (this month)");
+        assert_eq!(names("am i over budget on pets").0.len(), 2); // not a category here
+        assert_eq!(names("am i over budget on education").1, "No budget set for Education this month");
+        assert_eq!(names("am i over budget").0.len(), 2);
+    }
+
+    #[test]
+    fn transaction_list_totals_cover_every_match() {
+        let conn = db();
+        for i in 0..25 {
+            tx(&conn, &format!("e{i}"), "chk", "2026-02-01", 1_000, "expense", None, "Aldi");
+        }
+        tx(&conn, "old", "chk", "2025-01-01", 7_000, "income", None, "Aldi");
+        let (card, text) = ask(&conn, "show transactions at aldi");
+        let CardData::TransactionList { transactions, total, spent, received, count, .. } = card else {
+            panic!("not a list")
+        };
+        assert_eq!((transactions.len(), count, total, spent, received), (20, 26, 25_000, 25_000, 7_000));
+        assert_eq!(text, "26 transactions: $250.00 spent, $70.00 received (only the newest 20 are listed)");
+
+        // the amount filter applies to the totals too
+        let (card, text) = ask(&conn, "show transactions over $50");
+        let CardData::TransactionList { count, .. } = card else { panic!("not a list") };
+        assert_eq!((count, text.as_str()), (1, "1 transactions totaling $70.00"));
+    }
+
+    #[test]
+    fn may_is_a_month_only_when_it_reads_as_one() {
+        let conn = db();
+        let month = |q: &str| extract_entities(q, &conn).date_period.map(|p| p.label);
+        for q in [
+            "what may I spend",
+            "may I see my transactions",
+            "how much may we have spent",
+            "what I may spend on food",
+            "show spending and may I see it",
+        ] {
+            assert_eq!(month(q), None, "{q}");
+        }
+        for q in ["spending in May", "total for May", "how much did i spend in may?", "May spending", "what did i spend may"] {
+            assert!(month(q).is_some_and(|l| l.starts_with("May ")), "{q}: {:?}", month(q));
+        }
+        assert_eq!(month("May 2026").as_deref(), Some("May 2026"));
+        assert_eq!(month("spending may 2024").as_deref(), Some("May 2024"));
+        let e = extract_entities("compare May 2025 vs May 2026", &conn);
+        assert_eq!(
+            (e.date_period.unwrap().label, e.comparison_period.unwrap().label),
+            ("May 2025".to_string(), "May 2026".to_string())
+        );
+
+        tx(&conn, "1", "chk", "2026-05-10", 1_000, "expense", None, "A");
+        tx(&conn, "2", "chk", "2026-06-10", 2_000, "expense", None, "A");
+        assert_eq!(spent(&conn, "how much did i spend in May 2026").1, 1_000);
+        assert_eq!(spent(&conn, "what may i spend").1, 3_000);
+    }
+
+    #[test]
+    fn compare_this_week_compares_with_last_week() {
+        let conn = db();
+        let now = Local::now().date_naive();
+        let monday = now - Duration::days(now.weekday().num_days_from_monday() as i64);
+        let day = |back: i64| (monday - Duration::days(back)).format("%Y-%m-%d").to_string();
+        tx(&conn, "1", "chk", &day(0), 1_000, "expense", None, "A");
+        tx(&conn, "2", "chk", &day(7), 3_000, "expense", None, "A");
+        tx(&conn, "3", "chk", &day(1), 500, "expense", None, "A");
+        tx(&conn, "4", "chk", &day(8), 90_000, "expense", None, "A");
+        let (_, text) = ask(&conn, "compare this week");
+        assert_eq!(text, "This week: $10.00 | Last week: $35.00 | -$25.00 (-71.4%)");
     }
 }
