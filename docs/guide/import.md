@@ -4,9 +4,8 @@ You don't have to type in everything you buy. Your bank can give you a list, and
 
 The list is called a **CSV file**. It's a simple table with dates, names and amounts.
 
-**You need:** a CSV file from your bank. To practice first, use our
-[example file](https://github.com/theBlackEndDev/privacy-finance/blob/main/docs/guide/examples/bank-example.csv). Open
-that page and click the download button.
+**You need:** a CSV file from your bank. To practice first, save our
+[example file](examples/bank-example.csv).
 
 ## 1. Get the file from your bank
 
