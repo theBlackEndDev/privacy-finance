@@ -8,20 +8,9 @@ import { MonthlyTrendChart } from '../components/dashboard/MonthlyTrendChart';
 import { AccountBalances } from '../components/dashboard/AccountBalances';
 import { RecentTransactions } from '../components/dashboard/RecentTransactions';
 import { Spinner } from '../components/ui/Spinner';
+import { MonthPicker } from '../components/ui/MonthPicker';
 import { cx } from '../utils/classNames';
 import styles from './DashboardPage.module.css';
-
-function MonthSelector({ month, onChange }: { month: string; onChange: (m: string) => void }) {
-  return (
-    <input
-      type="month"
-      value={month}
-      aria-label="Month"
-      onChange={e => onChange(e.target.value)}
-      className={styles.monthInput}
-    />
-  );
-}
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return <div className={styles.sectionTitle}>{children}</div>;
@@ -53,26 +42,33 @@ export function DashboardPage() {
     return () => { cancelled = true; };
   }, [month]);
 
-  if (loading) {
+  // The header stays mounted while loading, so the month picker keeps keyboard focus.
+  const header = (
+    <div className={styles.headerRow}>
+      <div className={styles.headerLabel}>Monthly overview</div>
+      <MonthPicker value={month} onChange={setMonth} testId="dashboard-month" />
+    </div>
+  );
+
+  if (loading || error) {
     return (
-      <div className={styles.centered}>
-        <Spinner />
+      <div className={styles.page}>
+        {header}
+        {loading ? (
+          <div className={styles.centered}>
+            <Spinner />
+          </div>
+        ) : (
+          <div className={styles.error}>Error loading dashboard: {error}</div>
+        )}
       </div>
     );
-  }
-
-  if (error) {
-    return <div className={styles.error}>Error loading dashboard: {error}</div>;
   }
 
   return (
     <div className={styles.page} data-testid="dashboard-summary">
 
-      {/* Header row */}
-      <div className={styles.headerRow}>
-        <div className={styles.headerLabel}>Monthly overview</div>
-        <MonthSelector month={month} onChange={setMonth} />
-      </div>
+      {header}
 
       {/* Summary cards */}
       {data && <SummaryCards income={data.income} expense={data.expense} net={data.net} />}
