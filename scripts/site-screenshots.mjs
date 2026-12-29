@@ -241,7 +241,10 @@ try {
     await run('setTimeout(() => location.reload(), 100)');
     await sleep(3000);
     await run(`const Real = Date, now = new Real(args[0]).getTime();
-      window.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return now; } };`,
+      window.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super(now); } static now() { return now; } };
+      // macOS pauses animation frames while the window is covered, which leaves charts half drawn.
+      window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 16);
+      window.cancelAnimationFrame = clearTimeout;`,
     `${TODAY}T10:00:00`);
     await steady();
     // The backend uses the real clock: once a recurring date has passed, a pop-up covers the pictures.
@@ -303,7 +306,7 @@ try {
   await open('dashboard');
   await includes('[data-testid=dashboard-month]', 'December 2026');
   for (let i = 0; i < 40 && !(await count('[data-testid=main-content] .recharts-sector')); i++) await sleep(500);
-  assert.ok(await count('[data-testid=main-content] .recharts-sector') > 0, 'the dashboard ring is not drawn. Keep the app window visible.');
+  assert.ok(await count('[data-testid=main-content] .recharts-sector') > 0, 'the dashboard ring is not drawn.');
   await shot('privacyfinance-dashboard-dark');
 
   // A password on the made-up data, so Settings shows encryption turned on.
