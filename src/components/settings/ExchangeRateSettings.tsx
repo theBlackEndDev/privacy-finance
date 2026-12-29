@@ -1,4 +1,4 @@
-import { useState, useEffect, useId } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ExchangeRate } from '../../types';
 import { exchangeRatesApi } from '../../api/exchange_rates';
@@ -16,10 +16,22 @@ export function ExchangeRateSettings() {
   const [date, setDate] = useState(todayISO());
   const [error, setError] = useState('');
   const id = useId();
+  const fromRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const deletedIndex = useRef<number | null>(null);
 
   useEffect(() => {
     exchangeRatesApi.getAll().then(setRates).catch((err) => setError(String(err)));
   }, []);
+
+  // The focused delete button went away with its row: move to the next, previous or first field.
+  useEffect(() => {
+    const index = deletedIndex.current;
+    if (index === null) return;
+    deletedIndex.current = null;
+    const buttons = listRef.current?.querySelectorAll('button') ?? [];
+    (buttons[Math.min(index, buttons.length - 1)] ?? fromRef.current)?.focus();
+  }, [rates]);
 
   async function handleAdd() {
     const rateNum = parseFloat(rate);
@@ -51,6 +63,7 @@ export function ExchangeRateSettings() {
     onConfirm: async (target) => {
       try {
         await exchangeRatesApi.delete(target.id);
+        deletedIndex.current = rates.findIndex((r) => r.id === target.id);
         setRates((prev) => prev.filter((r) => r.id !== target.id));
       } catch (err) {
         setError(String(err));
@@ -71,6 +84,7 @@ export function ExchangeRateSettings() {
         <div className={styles.fieldGroup}>
           <label className={styles.label} htmlFor={`${id}-from`}>From</label>
           <input
+            ref={fromRef}
             id={`${id}-from`}
             className={styles.input}
             value={fromCurrency}
@@ -118,7 +132,7 @@ export function ExchangeRateSettings() {
       </div>
 
       {rates.length > 0 && (
-        <div className={styles.rateList}>
+        <div className={styles.rateList} ref={listRef}>
           {rates.map((r) => (
             <div key={r.id} className={styles.rateRow}>
               <span className={styles.pair}>

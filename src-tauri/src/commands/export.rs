@@ -1,15 +1,8 @@
 use std::io::Write;
 use tauri::State;
 use crate::db::DbState;
-use crate::error::{AppError, AppResult};
-
-/// Validate that a path does not contain directory traversal sequences.
-fn validate_path(path: &str) -> AppResult<()> {
-    if path.contains("..") {
-        return Err(AppError::Validation("Path must not contain '..' traversal".into()));
-    }
-    Ok(())
-}
+use crate::error::AppResult;
+use crate::helpers::paths::validate_path;
 
 // ── Export filters ──────────────────────────────────────────────────
 

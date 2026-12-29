@@ -2,8 +2,7 @@ import { TransactionListCardData, TransactionListItem } from '../../../types';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import styles from './Cards.module.css';
 
-// `spent` and `received` cover every match, not only the listed rows.
-type Props = { data: TransactionListCardData & { spent?: number; received?: number } };
+type Props = { data: TransactionListCardData };
 
 export function TransactionListCard({ data }: Props) {
   // Income and expenses are stored positive (`kind` gives the direction); transfer legs are signed.
@@ -11,7 +10,7 @@ export function TransactionListCard({ data }: Props) {
     if (kind === 'transfer') return (amount > 0 ? '+' : '') + formatCurrency(amount);
     return (kind === 'income' ? '+' : '-') + formatCurrency(Math.abs(amount));
   };
-  const { spent = 0, received = 0 } = data;
+  const { spent, received } = data;
   const recurring = data.transactions.some((tx) => tx.kind === 'recurring');
   const listed = data.transactions.length;
   const footer =

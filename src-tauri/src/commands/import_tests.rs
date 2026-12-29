@@ -518,6 +518,107 @@ mod tests {
         assert_eq!(empty_batches, 0);
     }
 
+    #[test]
+    fn rollback_refuses_batch_in_completed_reconciliation() {
+        use crate::commands::import::rollback_import_inner;
+        use crate::db::migrations::run_migrations;
+        use crate::error::AppError;
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        run_migrations(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, type, currency_code, opening_balance, sort_order, created_at, updated_at)
+             VALUES ('a', 'A', 'checking', 'USD', 0, 0, '', '');
+             INSERT INTO reconciliations (id, account_id, statement_date, statement_balance, status, created_at)
+             VALUES ('r', 'a', '2026-01-31', 0, 'completed', '2026-02-01T00:00:00+00:00');",
+        ).unwrap();
+        // Two rows in one batch: the first decides, the second must survive a refusal too.
+        let reset = |date: &str, cleared: bool, imported_at: &str| {
+            conn.execute_batch("DELETE FROM transactions; DELETE FROM reconciliation_items;").unwrap();
+            // A successful rollback removes the batch record; transactions need it back.
+            conn.execute(
+                "INSERT OR IGNORE INTO import_batches (id, filename, file_hash, account_id, row_count, created_at)
+                 VALUES ('b', 'f.csv', 'h', 'a', 2, '')",
+                [],
+            ).unwrap();
+            for (id, date, cleared) in [("t1", date, cleared), ("t2", "2026-03-01", true)] {
+                conn.execute(
+                    "INSERT INTO transactions (id, account_id, date, amount, kind, is_cleared, import_batch_id, created_at, updated_at)
+                     VALUES (?1, 'a', ?2, 100, 'expense', ?3, 'b', ?4, ?4)",
+                    rusqlite::params![id, date, cleared, imported_at],
+                ).unwrap();
+            }
+        };
+        let remaining = || -> i64 {
+            conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0)).unwrap()
+        };
+        let assert_refused = || {
+            let err = rollback_import_inner(&conn, "b").unwrap_err();
+            assert!(matches!(&err, AppError::Validation(m) if m.contains("completed reconciliation")), "{err}");
+            assert_eq!(remaining(), 2);
+        };
+        let tick = |ticked: bool| {
+            conn.execute("INSERT INTO reconciliation_items VALUES ('r', 't1', ?1)", [ticked]).unwrap();
+        };
+        let before = "2026-01-15T00:00:00+00:00";
+        let after = "2026-02-15T00:00:00+00:00";
+
+        // Cleared when the reconciliation was made, so it is part of its balance.
+        reset("2026-01-10", true, before);
+        assert_refused();
+
+        // Ticked in the reconciliation.
+        reset("2026-01-10", false, before);
+        tick(true);
+        assert_refused();
+
+        // Not counted: listed but not ticked, past the statement date, or imported later.
+        for (date, cleared, imported_at) in [
+            ("2026-01-10", false, before),
+            ("2026-02-10", true, before),
+            ("2026-01-10", true, after),
+        ] {
+            reset(date, cleared, imported_at);
+            if !cleared {
+                tick(false);
+            }
+            rollback_import_inner(&conn, "b").unwrap();
+            assert_eq!(remaining(), 0);
+        }
+
+        // Only completed reconciliations block.
+        for status in ["pending", "cancelled"] {
+            conn.execute("UPDATE reconciliations SET status = ?1", [status]).unwrap();
+            reset("2026-01-10", true, before);
+            tick(true);
+            rollback_import_inner(&conn, "b").unwrap();
+            assert_eq!(remaining(), 0);
+        }
+
+        rollback_import_inner(&conn, "no-such-batch").unwrap();
+    }
+
+    #[test]
+    fn preview_and_import_reject_path_traversal() {
+        use crate::commands::import::import_csv_inner;
+        use crate::error::AppError;
+        use crate::models::import::ImportInput;
+
+        let path = "/tmp/../tmp/file.csv".to_string();
+        assert!(matches!(preview_csv(path.clone()), Err(AppError::Validation(_))));
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let result = import_csv_inner(&conn, ImportInput {
+            file_path: path,
+            account_id: "any".into(),
+            mappings: vec![],
+            date_format: "%Y-%m-%d".into(),
+            amount_format: "single".into(),
+            profile_id: None,
+        });
+        assert!(matches!(result, Err(AppError::Validation(_))));
+    }
+
     // Keep ColumnMapping in scope to suppress unused-import warning
     fn _use_mapping() -> ColumnMapping {
         ColumnMapping { csv_column: "x".into(), field: "y".into() }

@@ -7,6 +7,7 @@ use crate::commands::encryption::{escape_pragma, is_db_encrypted};
 use crate::db::migrations::run_migrations;
 use crate::db::{remove_db_files, with_suffix, DbState};
 use crate::error::{AppError, AppResult};
+use crate::helpers::paths::validate_path;
 
 // ── BackupInfo ──────────────────────────────────────────────────────
 
@@ -20,14 +21,6 @@ pub struct BackupInfo {
     pub recurring_count: i64,
     pub date_range_from: Option<String>,
     pub date_range_to: Option<String>,
-}
-
-/// Validate that a path does not contain directory traversal sequences.
-fn validate_path(path: &str) -> AppResult<()> {
-    if path.contains("..") {
-        return Err(AppError::Validation("Path must not contain '..' traversal".into()));
-    }
-    Ok(())
 }
 
 // ── create_backup ───────────────────────────────────────────────────
