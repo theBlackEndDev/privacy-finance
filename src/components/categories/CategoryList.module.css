@@ -66,7 +66,7 @@
 }
 
 .toggleBtnActive {
-  background: var(--color-primary);
+  background: var(--color-accent-fill);
   color: white;
-  border-color: var(--color-primary);
+  border-color: var(--color-accent-fill);
 }

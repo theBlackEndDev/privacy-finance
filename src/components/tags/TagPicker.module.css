@@ -26,7 +26,7 @@
   gap: 6px;
   padding: 4px 10px;
   background: var(--bg-secondary);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-color);
   border-radius: 6px;
   font-size: 13px;
   color: var(--text-secondary);
@@ -45,7 +45,7 @@
   right: 0;
   margin-top: 4px;
   background: var(--bg-primary);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-color);
   border-radius: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   max-height: 200px;
@@ -57,7 +57,7 @@
   width: 100%;
   padding: 8px 10px;
   border: none;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-color);
   background: transparent;
   font-size: 13px;
   color: var(--text-primary);
@@ -72,6 +72,11 @@
   cursor: pointer;
   font-size: 13px;
   color: var(--text-primary);
+}
+
+.option:focus-visible,
+.createOption:focus-visible {
+  outline-offset: -2px;
 }
 
 .option:hover {
@@ -91,6 +96,8 @@
 }
 
 .createOption {
+  width: 100%;
+  text-align: left;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -98,7 +105,7 @@
   cursor: pointer;
   font-size: 13px;
   color: var(--color-primary);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--border-color);
 }
 
 .createOption:hover {

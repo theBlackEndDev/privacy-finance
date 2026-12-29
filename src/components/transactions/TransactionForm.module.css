@@ -66,9 +66,9 @@
 
 .kindBtn + .kindBtn { border-left: 1px solid var(--border-color); }
 
-.kindBtnIncome.active  { background: var(--color-income);   color: #fff; }
-.kindBtnExpense.active { background: var(--color-expense);  color: #fff; }
-.kindBtnTransfer.active { background: var(--color-transfer); color: #fff; }
+.kindBtnIncome.active  { background: var(--color-income-fill);   color: #fff; }
+.kindBtnExpense.active { background: var(--color-expense-fill);  color: #fff; }
+.kindBtnTransfer.active { background: var(--color-transfer-fill); color: #fff; }
 
 .autocomplete {
   position: relative;
