@@ -1,11 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts';
-import { NetWorthPoint } from '../../types';
 import { reportsApi } from '../../api/reports';
 import { formatCurrency } from '../../utils/formatCurrency';
-import { useToast } from '../ui/Toast';
+import { useReport } from './useReport';
 import { TICK_STYLE, TOOLTIP_STYLE, dollarTickFormatter } from './chartConfig';
 import styles from './NetWorthReport.module.css';
 
@@ -18,23 +17,10 @@ interface Props {
 const COLORS = ['#0d9488', '#10b981', '#0ea5e9', '#f59e0b', '#8b5cf6', '#ef4444', '#64748b'];
 
 export function NetWorthReport({ startDate, endDate, onData }: Props) {
-  const [data, setData] = useState<NetWorthPoint[]>([]);
   const [showAccounts, setShowAccounts] = useState(false);
-  const toast = useToast();
+  const { data = [], status } = useReport(reportsApi.getNetWorth, startDate, endDate, 'net worth', styles.empty, onData);
 
-  useEffect(() => {
-    if (!startDate || !endDate) return;
-    let cancelled = false;
-    reportsApi.getNetWorth(startDate, endDate).then((d) => {
-      if (cancelled) return;
-      setData(d);
-      onData?.(d);
-    }).catch((err) => {
-      if (cancelled) return;
-      toast(String(err), 'error');
-    });
-    return () => { cancelled = true; };
-  }, [startDate, endDate, onData, toast]);
+  if (status) return status;
 
   if (data.length === 0) {
     return <div className={styles.empty}>No net worth data for selected period</div>;

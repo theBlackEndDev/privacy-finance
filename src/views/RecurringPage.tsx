@@ -8,6 +8,8 @@ import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Spinner } from '../components/ui/Spinner';
 import { useToast } from '../components/ui/Toast';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { useConfirmDelete } from '../hooks/useConfirmDelete';
 
 export function RecurringPage() {
   const [items, setItems] = useState<RecurringTransaction[]>([]);
@@ -54,14 +56,21 @@ export function RecurringPage() {
     }
   }
 
-  async function handleDelete(id: string) {
-    try {
-      await recurringApi.delete(id);
-      toast('Recurring transaction deleted', 'success');
-      fetchItems();
-    } catch (err) {
-      toast(`Failed to delete: ${err}`, 'error');
-    }
+  const deleteFlow = useConfirmDelete<RecurringTransaction>({
+    onConfirm: async (item) => {
+      try {
+        await recurringApi.delete(item.id);
+        toast('Recurring transaction deleted', 'success');
+        fetchItems();
+      } catch (err) {
+        toast(`Failed to delete: ${err}`, 'error');
+      }
+    },
+  });
+
+  function handleDelete(id: string) {
+    const item = items.find((i) => i.id === id);
+    if (item) deleteFlow.request(item);
   }
 
   async function handleToggleActive(id: string) {
@@ -114,6 +123,16 @@ export function RecurringPage() {
             onCancel={handleCancel}
           />
         </Modal>
+      )}
+
+      {deleteFlow.pending && (
+        <ConfirmDialog
+          title="Delete Recurring Transaction"
+          message={`Delete "${deleteFlow.pending.payee || deleteFlow.pending.description || '(no payee)'}"? Transactions it already created are kept.`}
+          confirmLabel="Delete"
+          onConfirm={deleteFlow.confirm}
+          onCancel={deleteFlow.cancel}
+        />
       )}
     </div>
   );

@@ -15,7 +15,7 @@
 }
 
 .input:focus {
-  border-color: var(--accent-color);
+  border-color: var(--color-accent);
   width: 320px;
 }
 
@@ -82,7 +82,7 @@
 }
 
 .snippet :global(mark) {
-  background: var(--accent-color);
+  background: var(--color-accent);
   color: var(--bg-primary);
   border-radius: 2px;
   padding: 0 2px;

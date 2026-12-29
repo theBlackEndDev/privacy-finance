@@ -136,7 +136,7 @@
 
 .targetInput:focus {
   outline: none;
-  border-color: var(--accent-color);
+  border-color: var(--color-accent);
 }
 
 .targetProgress {
@@ -155,7 +155,7 @@
   gap: 10px;
   padding: 8px 0;
   font-size: 13px;
-  border-bottom: 1px solid var(--border-subtle, var(--border-color));
+  border-bottom: 1px solid var(--border-color);
 }
 
 .activityItem:last-child {

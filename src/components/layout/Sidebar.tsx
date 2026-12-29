@@ -73,7 +73,7 @@ export function Sidebar() {
         )}
 
         <button className={styles.settingsBtn} onClick={() => setShowSettings(true)} data-testid="nav-settings">
-          <span className={styles.navIcon}>⚙</span>
+          <span className={styles.navIcon} aria-hidden="true">⚙</span>
           Settings
         </button>
       </aside>

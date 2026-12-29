@@ -14,7 +14,12 @@ export function Modal({ title, onClose, children }: ModalProps) {
   const titleIdRef = useRef(`modal-title-${++modalIdCounter}`);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
+    // Only the top dialog (last in the DOM) reacts. defaultPrevented means someone above took the key.
+    const open = document.querySelectorAll('[data-modal-content]');
+    if (e.defaultPrevented || open[open.length - 1] !== contentRef.current) return;
+
     if (e.key === 'Escape') {
+      e.preventDefault();
       onClose();
       return;
     }
@@ -24,21 +29,22 @@ export function Modal({ title, onClose, children }: ModalProps) {
       const modal = contentRef.current;
       if (!modal) return;
 
-      const focusable = modal.querySelectorAll<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      );
+      const focusable = Array.from(modal.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]'
+      )).filter((el) => !el.matches(':disabled') && el.getAttribute('tabindex') !== '-1');
       if (focusable.length === 0) return;
 
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
 
+      const outside = !modal.contains(document.activeElement);
       if (e.shiftKey) {
-        if (document.activeElement === first || document.activeElement === modal) {
+        if (outside || document.activeElement === first || document.activeElement === modal) {
           e.preventDefault();
           last.focus();
         }
       } else {
-        if (document.activeElement === last || document.activeElement === modal) {
+        if (outside || document.activeElement === last || document.activeElement === modal) {
           e.preventDefault();
           first.focus();
         }
@@ -66,6 +72,7 @@ export function Modal({ title, onClose, children }: ModalProps) {
       <div
         className={styles.content}
         ref={contentRef}
+        data-modal-content
         tabIndex={-1}
         role="dialog"
         aria-modal="true"

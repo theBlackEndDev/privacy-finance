@@ -10,6 +10,8 @@ import { Modal } from '../components/ui/Modal';
 import { RulesList } from '../components/rules/RulesList';
 import { RuleForm } from '../components/rules/RuleForm';
 import { RuleTestModal } from '../components/rules/RuleTestModal';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { useConfirmDelete } from '../hooks/useConfirmDelete';
 
 export function RulesPage() {
   const [rules, setRules] = useState<CategorizationRule[]>([]);
@@ -60,14 +62,21 @@ export function RulesPage() {
     }
   }
 
-  async function handleDelete(id: string) {
-    try {
-      await rulesApi.delete(id);
-      toast('Rule deleted', 'success');
-      fetchRules();
-    } catch (err) {
-      toast(`Failed to delete rule: ${err}`, 'error');
-    }
+  const deleteFlow = useConfirmDelete<CategorizationRule>({
+    onConfirm: async (rule) => {
+      try {
+        await rulesApi.delete(rule.id);
+        toast('Rule deleted', 'success');
+        fetchRules();
+      } catch (err) {
+        toast(`Failed to delete rule: ${err}`, 'error');
+      }
+    },
+  });
+
+  function handleDelete(id: string) {
+    const rule = rules.find((r) => r.id === id);
+    if (rule) deleteFlow.request(rule);
   }
 
   async function handleToggleActive(rule: CategorizationRule) {
@@ -162,6 +171,16 @@ export function RulesPage() {
 
       {testing && (
         <RuleTestModal rule={testing} onClose={() => setTesting(undefined)} />
+      )}
+
+      {deleteFlow.pending && (
+        <ConfirmDialog
+          title="Delete Rule"
+          message={`Delete "${deleteFlow.pending.name}"? Transactions it already categorized keep their category.`}
+          confirmLabel="Delete"
+          onConfirm={deleteFlow.confirm}
+          onCancel={deleteFlow.cancel}
+        />
       )}
     </div>
   );

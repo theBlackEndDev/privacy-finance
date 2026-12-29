@@ -67,7 +67,7 @@
 }
 
 .button {
-  background: linear-gradient(180deg, var(--color-accent), var(--color-accent-hover));
+  background: linear-gradient(180deg, var(--color-accent-fill), var(--color-accent-fill-hover));
   color: #fff;
   border: none;
   border-radius: 10px;

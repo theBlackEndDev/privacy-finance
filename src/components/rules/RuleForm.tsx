@@ -28,21 +28,21 @@ export function RuleForm({ initial, categories, onSubmit, onCancel }: RuleFormPr
   return (
     <form className={styles.form} onSubmit={handleSubmit}>
       <div className={styles.field}>
-        <label>Rule Name</label>
+        <label htmlFor="rule-name">Rule Name</label>
         <input
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Netflix → Subscriptions"
           required
-          data-testid="rule-name-input"
+          id="rule-name" data-testid="rule-name-input"
         />
       </div>
 
       <div className={styles.row}>
         <div className={styles.field}>
-          <label>Match Field</label>
-          <select value={matchField} onChange={(e) => setMatchField(e.target.value as MatchField)} data-testid="rule-field-select">
+          <label htmlFor="rule-field">Match Field</label>
+          <select value={matchField} onChange={(e) => setMatchField(e.target.value as MatchField)} id="rule-field" data-testid="rule-field-select">
             <option value="payee">Payee</option>
             <option value="description">Description</option>
             <option value="amount">Amount</option>
@@ -50,8 +50,8 @@ export function RuleForm({ initial, categories, onSubmit, onCancel }: RuleFormPr
         </div>
 
         <div className={styles.field}>
-          <label>Match Type</label>
-          <select value={matchType} onChange={(e) => setMatchType(e.target.value as MatchType)} data-testid="rule-match-type-select">
+          <label htmlFor="rule-match-type">Match Type</label>
+          <select value={matchType} onChange={(e) => setMatchType(e.target.value as MatchType)} id="rule-match-type" data-testid="rule-match-type-select">
             <option value="contains">Contains</option>
             <option value="starts_with">Starts With</option>
             <option value="ends_with">Ends With</option>
@@ -62,20 +62,20 @@ export function RuleForm({ initial, categories, onSubmit, onCancel }: RuleFormPr
       </div>
 
       <div className={styles.field}>
-        <label>Pattern</label>
+        <label htmlFor="rule-pattern">Pattern</label>
         <input
           type="text"
           value={pattern}
           onChange={(e) => setPattern(e.target.value)}
           placeholder={matchType === 'regex' ? 'e.g. netflix\\s*\\d+' : 'e.g. NETFLIX'}
           required
-          data-testid="rule-pattern-input"
+          id="rule-pattern" data-testid="rule-pattern-input"
         />
       </div>
 
       <div className={styles.field}>
-        <label>Assign Category</label>
-        <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} required data-testid="rule-category-select">
+        <label htmlFor="rule-category">Assign Category</label>
+        <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} required id="rule-category" data-testid="rule-category-select">
           <option value="">Select a category...</option>
           {expenseCategories.map((cat) => (
             <option key={cat.id} value={cat.id}>

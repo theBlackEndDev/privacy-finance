@@ -1,11 +1,9 @@
-import { useState, useEffect } from 'react';
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine,
 } from 'recharts';
-import { CashFlowPoint } from '../../types';
 import { reportsApi } from '../../api/reports';
 import { formatCurrency } from '../../utils/formatCurrency';
-import { useToast } from '../ui/Toast';
+import { useReport } from './useReport';
 import { TICK_STYLE, TOOLTIP_STYLE, dollarTickFormatter } from './chartConfig';
 import styles from './CashFlowReport.module.css';
 
@@ -16,22 +14,9 @@ interface Props {
 }
 
 export function CashFlowReport({ startDate, endDate, onData }: Props) {
-  const toast = useToast();
-  const [data, setData] = useState<CashFlowPoint[]>([]);
+  const { data = [], status } = useReport(reportsApi.getCashFlow, startDate, endDate, 'cash flow', styles.empty, onData);
 
-  useEffect(() => {
-    if (!startDate || !endDate) return;
-    let cancelled = false;
-    reportsApi.getCashFlow(startDate, endDate).then((d) => {
-      if (cancelled) return;
-      setData(d);
-      onData?.(d);
-    }).catch((err) => {
-      if (cancelled) return;
-      toast(`Failed to load cash flow: ${err}`, 'error');
-    });
-    return () => { cancelled = true; };
-  }, [startDate, endDate, onData, toast]);
+  if (status) return status;
 
   if (data.length === 0) {
     return <div className={styles.empty}>No cash flow data for selected period</div>;

@@ -1,12 +1,23 @@
 .row {
   display: grid;
-  grid-template-columns: 90px 1fr 140px 90px 90px 80px;
+  grid-column: 1 / -1;
+  /* Without subgrid support the second declaration is dropped and each row sizes itself. */
+  grid-template-columns: 90px minmax(0, 1fr) 140px minmax(90px, max-content) 90px;
+  grid-template-columns: subgrid;
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border-color);
   cursor: pointer;
   transition: background var(--transition-fast);
+}
+
+.row:focus-visible {
+  outline-offset: -2px;
+}
+
+.row > * {
+  min-width: 0;
 }
 
 .row:hover {
@@ -83,7 +94,7 @@
   font-size: 10px;
   font-weight: 600;
   color: var(--text-muted);
-  background: var(--bg-tertiary);
+  background: var(--bg-input);
   border-radius: 4px;
   vertical-align: middle;
 }

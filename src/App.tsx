@@ -36,7 +36,7 @@ import { setDateFormat, DateFormat } from './utils/formatDate';
 const DATE_FORMATS: DateFormat[] = ['MMM D', 'MMM D, YYYY', 'MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD'];
 
 function AppShell() {
-  const { currentView, navigate } = useApp();
+  const { currentView, navigate, activeAccountId } = useApp();
   const { accounts, loading: accountsLoading, refresh: refreshAccounts } = useAccounts();
   const { categories } = useCategories();
   const toast = useToast();
@@ -44,6 +44,7 @@ function AppShell() {
   const [dueItems, setDueItems] = useState<DueRecurringItem[]>([]);
   const [showDueModal, setShowDueModal] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [dataVersion, setDataVersion] = useState(0);
   const [showShortcutHelp, setShowShortcutHelp] = useState(false);
   const [onboarding, setOnboarding] = useState<'loading' | 'visible' | 'hidden'>('loading');
 
@@ -72,13 +73,14 @@ function AppShell() {
         setDueItems(items);
         setShowDueModal(true);
       }
-    });
-  }, []);
+    }).catch((err) => toast(`Failed to check recurring transactions: ${err}`, 'error'));
+  }, [toast]);
 
   async function handleGenerateAll() {
     setGenerating(true);
     try {
       await recurringApi.generateAll();
+      setDataVersion(v => v + 1);
       await refreshAccounts();
       setShowDueModal(false);
       setDueItems([]);
@@ -91,25 +93,29 @@ function AppShell() {
 
   const view = (() => {
     switch (currentView) {
-      case 'accounts':        return <ErrorBoundary><AccountsPage /></ErrorBoundary>;
-      case 'account-detail':  return <ErrorBoundary><AccountDetailPage /></ErrorBoundary>;
-      case 'categories':      return <ErrorBoundary><CategoriesPage /></ErrorBoundary>;
-      case 'dashboard':    return <ErrorBoundary><DashboardPage /></ErrorBoundary>;
-      case 'transactions': return <ErrorBoundary><TransactionsPage /></ErrorBoundary>;
-      case 'import':       return <ErrorBoundary><ImportPage /></ErrorBoundary>;
-      case 'recurring':    return <ErrorBoundary><RecurringPage /></ErrorBoundary>;
-      case 'budgets':      return <ErrorBoundary><BudgetsPage /></ErrorBoundary>;
-      case 'debts':        return <ErrorBoundary><DebtsPage /></ErrorBoundary>;
-      case 'rules':        return <ErrorBoundary><RulesPage /></ErrorBoundary>;
-      case 'reports':      return <ErrorBoundary><ReportsPage /></ErrorBoundary>;
-      case 'reconciliation': return <ErrorBoundary><ReconciliationPage /></ErrorBoundary>;
-      default: return <ErrorBoundary><DashboardPage /></ErrorBoundary>;
+      case 'accounts':        return <AccountsPage />;
+      case 'account-detail':  return <AccountDetailPage />;
+      case 'categories':      return <CategoriesPage />;
+      case 'dashboard':    return <DashboardPage />;
+      case 'transactions': return <TransactionsPage />;
+      case 'import':       return <ImportPage />;
+      case 'recurring':    return <RecurringPage />;
+      case 'budgets':      return <BudgetsPage />;
+      case 'debts':        return <DebtsPage />;
+      case 'rules':        return <RulesPage />;
+      case 'reports':      return <ReportsPage />;
+      case 'reconciliation': return <ReconciliationPage />;
+      default: return <DashboardPage />;
     }
   })();
 
+  // A new key resets a crashed boundary and reloads the page after recurring items are generated.
+  // The account only counts on its own page: the Transactions filter also sets it and must not remount.
+  const viewKey = `${currentView}:${currentView === 'account-detail' ? activeAccountId : ''}:${dataVersion}`;
+
   return (
     <MainLayout>
-      {view}
+      <ErrorBoundary key={viewKey}>{view}</ErrorBoundary>
       {showDueModal && (
         <RecurringDueModal
           dueItems={dueItems}

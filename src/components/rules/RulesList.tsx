@@ -50,6 +50,7 @@ export function RulesList({ rules, onEdit, onDelete, onToggleActive, onMove, onT
                     disabled={idx === 0}
                     onClick={() => onMove(rule.id, 'up')}
                     title="Move up (higher priority)"
+                    aria-label={`Move ${rule.name} up`}
                   >
                     ▲
                   </button>
@@ -58,6 +59,7 @@ export function RulesList({ rules, onEdit, onDelete, onToggleActive, onMove, onT
                     disabled={idx === rules.length - 1}
                     onClick={() => onMove(rule.id, 'down')}
                     title="Move down (lower priority)"
+                    aria-label={`Move ${rule.name} down`}
                   >
                     ▼
                   </button>
@@ -79,24 +81,26 @@ export function RulesList({ rules, onEdit, onDelete, onToggleActive, onMove, onT
                 <span className={styles.applyCount}>{rule.applyCount}</span>
               </td>
               <td>
-                <span
+                <button
+                  type="button"
                   className={cx(styles.badge, rule.isActive ? styles.badgeActive : styles.badgeInactive)}
                   style={{ cursor: 'pointer' }}
                   onClick={() => onToggleActive(rule)}
                   title={rule.isActive ? 'Click to deactivate' : 'Click to activate'}
+                  aria-label={rule.isActive ? `Active, deactivate rule ${rule.name}` : `Inactive, activate rule ${rule.name}`}
                 >
                   {rule.isActive ? 'Active' : 'Inactive'}
-                </span>
+                </button>
               </td>
               <td>
                 <div className={styles.actions}>
-                  <button className={styles.actionBtn} onClick={() => onTest(rule)} title="Test rule" data-testid="rule-test-btn">
+                  <button className={styles.actionBtn} onClick={() => onTest(rule)} title="Test rule" aria-label={`Test rule ${rule.name}`} data-testid="rule-test-btn">
                     🔍
                   </button>
-                  <button className={styles.actionBtn} onClick={() => onEdit(rule)} title="Edit">
+                  <button className={styles.actionBtn} onClick={() => onEdit(rule)} title="Edit" aria-label={`Edit rule ${rule.name}`}>
                     ✎
                   </button>
-                  <button className={styles.actionBtn} onClick={() => onDelete(rule.id)} title="Delete">
+                  <button className={styles.actionBtn} onClick={() => onDelete(rule.id)} title="Delete" aria-label={`Delete rule ${rule.name}`}>
                     ✕
                   </button>
                 </div>

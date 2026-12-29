@@ -12,7 +12,7 @@ export function TagBadge({ tag, onRemove }: TagBadgeProps) {
       {tag.color && <span className={styles.dot} style={{ background: tag.color }} />}
       {tag.name}
       {onRemove && (
-        <button className={styles.remove} onClick={onRemove} type="button" title="Remove tag" data-testid={`tag-remove-${tag.id}`}>
+        <button className={styles.remove} onClick={onRemove} type="button" title="Remove tag" aria-label={`Remove tag ${tag.name}`} data-testid={`tag-remove-${tag.id}`}>
           &times;
         </button>
       )}
