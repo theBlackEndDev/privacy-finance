@@ -181,6 +181,7 @@ try {
   await importExample();
   assert.equal(await importCounts(), '6 Imported 0 Duplicates 0 Errors');
   await click('text=Undo Import');
+  await click('text=Remove Transactions');
   await includes('[data-testid=main-content]', '6 transactions removed.');
   await click('[data-testid=nav-accounts]');
   await includes('[data-testid=main-content]', '$2,000.00');
@@ -247,9 +248,8 @@ try {
   // Paying a card: a transfer shows up as "paid so far".
   await click('[data-testid=nav-transactions]');
   await click('text=⇅ Transfer');
-  await run(`const [from, to] = document.querySelectorAll('[data-testid=modal] select'); from.id = 'docs-from'; to.id = 'docs-to';`);
-  await fill('#docs-from', 'Everyday Checking');
-  await fill('#docs-to', 'Blue Card');
+  await fill('[data-testid=transfer-from-account]', 'Everyday Checking');
+  await fill('[data-testid=transfer-to-account]', 'Blue Card');
   await fill('[data-testid=transfer-amount]', '150');
   await shot('debt-transfer', { ring: '[data-testid=transfer-submit-btn]', crop: DIALOG });
   await click('[data-testid=transfer-submit-btn]');

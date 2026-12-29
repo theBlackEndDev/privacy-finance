@@ -262,28 +262,32 @@ pub fn toggle_recurring_active(id: String, state: State<DbState>) -> AppResult<R
 #[tauri::command]
 pub fn check_due_recurring(state: State<DbState>) -> AppResult<Vec<DueRecurringItem>> {
     let conn = state.read_conn.lock().unwrap();
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    check_due_recurring_inner(&conn, &chrono::Local::now().format("%Y-%m-%d").to_string())
+}
 
+fn check_due_recurring_inner(conn: &rusqlite::Connection, today: &str) -> AppResult<Vec<DueRecurringItem>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {SELECT_COLS} FROM recurring_transactions
          WHERE is_active = 1 AND next_date <= ?1
          AND (end_date IS NULL OR end_date >= next_date)
+         AND (kind != 'transfer' OR transfer_to_account_id IS NOT NULL)
          ORDER BY next_date ASC"
     ))?;
 
-    let items = stmt.query_map([&today], |row| row_to_recurring(row))?
+    let items = stmt.query_map([today], |row| row_to_recurring(row))?
         .collect::<Result<Vec<_>, _>>()?;
+
+    let today_date = NaiveDate::parse_from_str(today, "%Y-%m-%d")
+        .map_err(|e| AppError::Validation(format!("Invalid today date: {e}")))?;
 
     let mut due_items = Vec::new();
     for item in items {
-        let next = NaiveDate::parse_from_str(&item.next_date, "%Y-%m-%d")
-            .map_err(|e| AppError::Validation(format!("Invalid next_date: {e}")))?;
-        let today_date = NaiveDate::parse_from_str(&today, "%Y-%m-%d")
-            .map_err(|e| AppError::Validation(format!("Invalid today date: {e}")))?;
-
-        let anchor_day = NaiveDate::parse_from_str(&item.start_date, "%Y-%m-%d")
-            .map_err(|e| AppError::Validation(format!("Invalid start_date: {e}")))?
-            .day();
+        // Leave out what generate_recurring_transactions_inner would skip.
+        let (Ok(next), Ok(start)) = (
+            NaiveDate::parse_from_str(&item.next_date, "%Y-%m-%d"),
+            NaiveDate::parse_from_str(&item.start_date, "%Y-%m-%d"),
+        ) else { continue };
+        let anchor_day = start.day();
         let mut count = 0i64;
         let mut cursor = next;
         while cursor <= today_date {
@@ -613,6 +617,21 @@ mod tests {
         assert_eq!(next_date(&conn, &broken), "2026-01-01");
         assert_eq!(txn_count(&conn), before);
         assert!(conn.is_autocommit());
+    }
+
+    #[test]
+    fn due_check_leaves_out_items_that_cannot_be_generated() {
+        let conn = test_conn();
+        let (from, to) = two_accounts(&conn);
+        let broken = create_recurring_inner(&conn, input(&from, Some(&to), 1000)).unwrap();
+        let bad_date = create_recurring_inner(&conn, input(&from, Some(&to), 1000)).unwrap();
+        let healthy = create_recurring_inner(&conn, input(&from, Some(&to), 1000)).unwrap();
+        conn.execute("UPDATE recurring_transactions SET transfer_to_account_id = NULL WHERE id = ?1", [&broken.id]).unwrap();
+        conn.execute("UPDATE recurring_transactions SET start_date = '2026-13-99' WHERE id = ?1", [&bad_date.id]).unwrap();
+
+        let due = check_due_recurring_inner(&conn, "2026-02-15").unwrap();
+        let found: Vec<_> = due.iter().map(|d| (d.recurring.id.clone(), d.missed_count)).collect();
+        assert_eq!(found, [(healthy.id, 2)]);
     }
 
     #[test]

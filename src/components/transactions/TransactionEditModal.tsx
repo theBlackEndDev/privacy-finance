@@ -90,10 +90,9 @@ export function TransactionEditModal({ transaction: t, categories, onSaved, onCl
 
         <div className={styles.row}>
           <div>
-            <label className={styles.selectLabel}>Kind</label>
-            <select className={styles.select} value={kind} disabled={t.kind === 'transfer'}
-              aria-label="Kind"
-              onChange={(e) => setKind(e.target.value as Transaction['kind'])}>
+            <label className={styles.selectLabel} htmlFor="tx-edit-kind">Kind</label>
+            <select id="tx-edit-kind" className={styles.select} value={kind} disabled={t.kind === 'transfer'}
+              onChange={(e) => { setKind(e.target.value as Transaction['kind']); setCategoryId(''); }}>
               {t.kind === 'transfer' ? (
                 <option value="transfer">Transfer</option>
               ) : (
@@ -107,8 +106,8 @@ export function TransactionEditModal({ transaction: t, categories, onSaved, onCl
 
           {kind !== 'transfer' && (
             <div>
-              <label className={styles.selectLabel}>Category</label>
-              <select className={styles.select} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              <label className={styles.selectLabel} htmlFor="tx-edit-category">Category</label>
+              <select id="tx-edit-category" className={styles.select} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
                 <option value="">None</option>
                 {filteredCategories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>

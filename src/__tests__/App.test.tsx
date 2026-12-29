@@ -4,6 +4,7 @@ import App from '../App';
 import { useApp } from '../context/AppContext';
 
 const mocks = vi.hoisted(() => ({
+  autoPost: vi.fn(),
   checkDue: vi.fn(),
   generateAll: vi.fn(),
   dashboardMounts: vi.fn(),
@@ -11,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../api/recurring', () => ({
-  recurringApi: { checkDue: mocks.checkDue, generateAll: mocks.generateAll },
+  recurringApi: { autoPost: mocks.autoPost, checkDue: mocks.checkDue, generateAll: mocks.generateAll },
 }));
 vi.mock('../api/encryption', () => ({
   encryptionApi: { checkStatus: () => Promise.resolve({ isEncrypted: false }) },
@@ -63,6 +64,7 @@ vi.mock('../views/RulesPage', () => ({
 describe('App', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.autoPost.mockResolvedValue({ generatedCount: 0, itemsProcessed: 0 });
     mocks.checkDue.mockResolvedValue([]);
   });
 
@@ -105,5 +107,14 @@ describe('App', () => {
     render(<App />);
     fireEvent.click(await screen.findByTestId('recurring-generate-btn'));
     await vi.waitFor(() => expect(mocks.dashboardMounts).toHaveBeenCalledTimes(2));
+  });
+
+  it('posts auto-post items before asking about the rest, and reloads the Dashboard', async () => {
+    mocks.autoPost.mockResolvedValue({ generatedCount: 2, itemsProcessed: 1 });
+    render(<App />);
+    await vi.waitFor(() => expect(mocks.dashboardMounts).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(mocks.checkDue).toHaveBeenCalledTimes(1));
+    expect(mocks.autoPost.mock.invocationCallOrder[0]).toBeLessThan(mocks.checkDue.mock.invocationCallOrder[0]);
+    expect(screen.queryByTestId('recurring-generate-btn')).not.toBeInTheDocument();
   });
 });

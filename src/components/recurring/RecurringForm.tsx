@@ -49,8 +49,8 @@ export function RecurringForm({ initial, onSubmit, onCancel }: RecurringFormProp
 
     onSubmit({
       accountId,
-      payee: payee || undefined,
-      description: description || undefined,
+      payee,
+      description,
       amount: cents,
       kind,
       categoryId: kind !== 'transfer' && categoryId ? categoryId : null,
@@ -67,16 +67,16 @@ export function RecurringForm({ initial, onSubmit, onCancel }: RecurringFormProp
     <form className={styles.form} onSubmit={handleSubmit}>
       <div className={styles.row}>
         <div className={styles.field}>
-          <label>Account</label>
-          <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+          <label htmlFor="recurring-account">Account</label>
+          <select id="recurring-account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
             {activeAccounts.map((a) => (
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </select>
         </div>
         <div className={styles.field}>
-          <label>Type</label>
-          <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+          <label htmlFor="recurring-type">Type</label>
+          <select id="recurring-type" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
             <option value="expense">Expense</option>
             <option value="income">Income</option>
             <option value="transfer">Transfer</option>
@@ -86,24 +86,24 @@ export function RecurringForm({ initial, onSubmit, onCancel }: RecurringFormProp
 
       <div className={styles.row}>
         <div className={styles.field}>
-          <label>Payee</label>
-          <input type="text" value={payee} onChange={(e) => setPayee(e.target.value)} placeholder="e.g. Netflix" data-testid="recurring-payee-input" />
+          <label htmlFor="recurring-payee">Payee</label>
+          <input id="recurring-payee" type="text" value={payee} onChange={(e) => setPayee(e.target.value)} placeholder="e.g. Netflix" data-testid="recurring-payee-input" />
         </div>
         <div className={styles.field}>
-          <label>Amount</label>
-          <input type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required data-testid="recurring-amount-input" />
+          <label htmlFor="recurring-amount">Amount</label>
+          <input id="recurring-amount" type="number" step="0.01" min="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required data-testid="recurring-amount-input" />
         </div>
       </div>
 
       <div className={styles.field}>
-        <label>Description</label>
-        <input type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" />
+        <label htmlFor="recurring-description">Description</label>
+        <input id="recurring-description" type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" />
       </div>
 
       {kind === 'transfer' ? (
         <div className={styles.field}>
-          <label>Transfer To Account</label>
-          <select value={transferToAccountId} onChange={(e) => setTransferToAccountId(e.target.value)}>
+          <label htmlFor="recurring-transfer-to">Transfer To Account</label>
+          <select id="recurring-transfer-to" value={transferToAccountId} onChange={(e) => setTransferToAccountId(e.target.value)}>
             <option value="">Select account...</option>
             {activeAccounts.filter((a) => a.id !== accountId).map((a) => (
               <option key={a.id} value={a.id}>{a.name}</option>
@@ -112,8 +112,8 @@ export function RecurringForm({ initial, onSubmit, onCancel }: RecurringFormProp
         </div>
       ) : (
         <div className={styles.field}>
-          <label>Category</label>
-          <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+          <label htmlFor="recurring-category">Category</label>
+          <select id="recurring-category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
             <option value="">No category</option>
             {filteredCategories.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
@@ -124,26 +124,26 @@ export function RecurringForm({ initial, onSubmit, onCancel }: RecurringFormProp
 
       <div className={styles.row}>
         <div className={styles.field}>
-          <label>Frequency</label>
-          <select value={frequency} onChange={(e) => setFrequency(e.target.value as Frequency)} data-testid="recurring-freq-select">
+          <label htmlFor="recurring-frequency">Frequency</label>
+          <select id="recurring-frequency" value={frequency} onChange={(e) => setFrequency(e.target.value as Frequency)} data-testid="recurring-freq-select">
             {FREQUENCIES.map((f) => (
               <option key={f.value} value={f.value}>{f.label}</option>
             ))}
           </select>
         </div>
         <div className={styles.field}>
-          <label>Start Date</label>
-          <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
+          <label htmlFor="recurring-start-date">Start Date</label>
+          <input id="recurring-start-date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
         </div>
       </div>
 
       <div className={styles.row}>
         <div className={styles.field}>
-          <label>End Date (optional)</label>
-          <input type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} />
+          <label htmlFor="recurring-end-date">End Date (optional)</label>
+          <input id="recurring-end-date" type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} />
         </div>
         <div className={styles.field}>
-          <label>&nbsp;</label>
+          <span aria-hidden="true">&nbsp;</span>
           <div className={styles.toggle}>
             <input type="checkbox" checked={autoPost} onChange={(e) => setAutoPost(e.target.checked)} id="autoPost" />
             <label htmlFor="autoPost">Auto-post (no confirmation)</label>

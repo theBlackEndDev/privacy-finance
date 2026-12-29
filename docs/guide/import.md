@@ -67,7 +67,7 @@ In our example, we started with $2,000.00. After the file, we have **$3,348.80**
 
 ## Something went wrong?
 
-**Undo it.** On the results page, click **Undo Import**. Everything from that file goes away, and you can try again.
+**Undo it.** On the results page, click **Undo Import**, then **Remove Transactions**. Everything from that file goes away, and you can try again.
 You can only do this before you leave the results page, so look at the numbers first.
 
 **Every row is an error.** The date format is probably wrong. Go through the steps again and pick the one that looks like

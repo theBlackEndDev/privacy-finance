@@ -68,13 +68,21 @@ function AppShell() {
   useKeyboardShortcuts({ navigate, onToggleShortcutHelp: toggleShortcutHelp });
 
   useEffect(() => {
-    recurringApi.checkDue().then((items) => {
+    async function postAndCheckDue() {
+      // Auto-post items first, so only the rest ask for confirmation.
+      const posted = await recurringApi.autoPost();
+      if (posted && posted.generatedCount > 0) {
+        setDataVersion(v => v + 1);
+        await refreshAccounts();
+      }
+      const items = await recurringApi.checkDue();
       if (items.length > 0) {
         setDueItems(items);
         setShowDueModal(true);
       }
-    }).catch((err) => toast(`Failed to check recurring transactions: ${err}`, 'error'));
-  }, [toast]);
+    }
+    postAndCheckDue().catch((err) => toast(`Failed to check recurring transactions: ${err}`, 'error'));
+  }, [toast, refreshAccounts]);
 
   async function handleGenerateAll() {
     setGenerating(true);
