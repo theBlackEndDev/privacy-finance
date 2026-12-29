@@ -100,6 +100,7 @@ describe('Dashboard', () => {
 
   it('picks a month from the calendar', async () => {
     const year = new Date().getFullYear() - 1;
+    const income = await $(sel.dashboardIncomeCard).getText();
     await clickButton(sel.dashboardMonth);
     await $('button[aria-label="Previous year"]').click();
     await $('button[aria-label="March"]').click();
@@ -110,6 +111,6 @@ describe('Dashboard', () => {
     await clickButton(sel.dashboardMonth);
     await $('button=This month').click();
     await browser.pause(1000);
-    expect(await $(sel.dashboardIncomeCard).getText()).toContain('$2,000.00');
+    expect(await $(sel.dashboardIncomeCard).getText()).toBe(income);
   });
 });
