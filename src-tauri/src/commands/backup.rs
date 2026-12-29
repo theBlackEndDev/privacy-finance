@@ -509,6 +509,40 @@ mod tests {
     }
 
     #[test]
+    fn restoring_keeps_category_groups_as_the_backup_had_them() {
+        const GROUPS: &str = "SELECT COUNT(*) FROM category_groups";
+        const GROUPED: &str = "SELECT COUNT(*) FROM categories WHERE group_id IS NOT NULL";
+        let count = |c: &Connection, sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        let cases = [
+            // Every group deleted: none may come back.
+            ("UPDATE categories SET group_id = NULL; DELETE FROM category_groups", 0, 0),
+            // A backup from before groups gets the defaults.
+            ("ALTER TABLE categories DROP COLUMN group_id; DROP TABLE category_groups", 4, 15),
+            // A group of the user's own comes back with its category.
+            ("UPDATE categories SET group_id = NULL; DELETE FROM category_groups;
+              INSERT INTO category_groups VALUES ('g', 'Pets', 0, '', '');
+              UPDATE categories SET group_id = 'g' WHERE name = 'Food'", 1, 1),
+        ];
+        for (sql, groups, grouped) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("backup.db");
+            let old = Connection::open(&path).unwrap();
+            run_migrations(&old).unwrap();
+            old.execute_batch(sql).unwrap();
+            drop(old);
+
+            let mut live = Connection::open_in_memory().unwrap();
+            run_migrations(&live).unwrap();
+            restore_backup_inner(path.to_str().unwrap(), None, &mut live).unwrap();
+            // The next start must not change the result either.
+            run_migrations(&live).unwrap();
+
+            assert_eq!(count(&live, GROUPS), groups, "{sql}");
+            assert_eq!(count(&live, GROUPED), grouped, "{sql}");
+        }
+    }
+
+    #[test]
     fn test_integrity_check_on_corrupt_file() {
         let dir = tempfile::tempdir().unwrap();
         let corrupt_path = dir.path().join("corrupt.db");

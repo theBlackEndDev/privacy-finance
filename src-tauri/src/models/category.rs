@@ -18,7 +18,6 @@ pub struct Category {
     pub updated_at: String,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CategoryGroup {
@@ -38,6 +37,9 @@ pub struct CreateCategoryInput {
     #[serde(rename = "type")]
     pub category_type: String,
     pub sort_order: Option<i64>,
+    pub group_id: Option<String>,
+    /// Creates this group and puts the category in it; wins over `group_id`.
+    pub new_group_name: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -52,4 +54,5 @@ pub struct UpdateCategoryInput {
     pub is_archived: Option<bool>,
     #[serde(default, deserialize_with = "double_option")]
     pub group_id: Option<Option<String>>,
+    pub new_group_name: Option<String>,
 }
