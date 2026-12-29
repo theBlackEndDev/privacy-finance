@@ -27,6 +27,7 @@ export function TransactionFiltersBar({ filters, accounts, categories, onChange 
         <span className={styles.label}>Search</span>
         <input
           className={styles.searchInput}
+          aria-label="Search"
           placeholder="Payee or description…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -38,6 +39,7 @@ export function TransactionFiltersBar({ filters, accounts, categories, onChange 
         <select
           className={styles.select}
           value={filters.accountId ?? ''}
+          aria-label="Account"
           data-testid="tx-filter-account"
           onChange={(e) => onChange({ ...filters, accountId: e.target.value || undefined, page: 0 })}
         >
@@ -53,6 +55,7 @@ export function TransactionFiltersBar({ filters, accounts, categories, onChange 
         <select
           className={styles.select}
           value={filters.kind ?? ''}
+          aria-label="Kind"
           onChange={(e) => onChange({ ...filters, kind: e.target.value || undefined, page: 0 })}
         >
           <option value="">All</option>
@@ -67,6 +70,7 @@ export function TransactionFiltersBar({ filters, accounts, categories, onChange 
         <select
           className={styles.select}
           value={filters.categoryId ?? ''}
+          aria-label="Category"
           data-testid="tx-filter-category"
           onChange={(e) => onChange({ ...filters, categoryId: e.target.value || undefined, page: 0 })}
         >
@@ -83,6 +87,7 @@ export function TransactionFiltersBar({ filters, accounts, categories, onChange 
           type="date"
           className={styles.dateInput}
           value={filters.dateFrom ?? ''}
+          aria-label="From date"
           data-testid="tx-filter-date-from"
           onChange={(e) => onChange({ ...filters, dateFrom: e.target.value || undefined, page: 0 })}
         />
@@ -94,6 +99,7 @@ export function TransactionFiltersBar({ filters, accounts, categories, onChange 
           type="date"
           className={styles.dateInput}
           value={filters.dateTo ?? ''}
+          aria-label="To date"
           data-testid="tx-filter-date-to"
           onChange={(e) => onChange({ ...filters, dateTo: e.target.value || undefined, page: 0 })}
         />

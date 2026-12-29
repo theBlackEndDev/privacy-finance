@@ -18,11 +18,22 @@ const AMOUNT_PREFIX: Record<string, string> = {
 
 export function TransactionRow({ transaction: t, onClick }: TransactionRowProps) {
   return (
-    <div className={styles.row} role="row" data-testid={`tx-row-${t.id}`} onClick={() => onClick(t)}>
+    <div
+      className={styles.row}
+      role="row"
+      tabIndex={0}
+      data-testid={`tx-row-${t.id}`}
+      onClick={() => onClick(t)}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        onClick(t);
+      }}
+    >
       <span className={styles.date}>{formatDate(t.date)}</span>
 
       <div>
-        <div className={styles.payee}>
+        <div className={styles.payee} title={t.payee || undefined}>
           {t.payee || '—'}
           {t.isSplit && <span className={styles.splitBadge}>Split</span>}
         </div>

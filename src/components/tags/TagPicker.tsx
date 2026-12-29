@@ -16,6 +16,7 @@ export function TagPicker({ selectedTags, onTagsChange, transactionId }: TagPick
   const [allTags, setAllTags] = useState<Tag[]>([]);
   const [search, setSearch] = useState('');
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const toast = useToast();
 
   useEffect(() => {
@@ -31,6 +32,21 @@ export function TagPicker({ selectedTags, onTagsChange, transactionId }: TagPick
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Capture phase, so Escape closes only the menu and never reaches a surrounding dialog,
+  // even when a click has moved focus off the picker.
+  useEffect(() => {
+    if (!open) return;
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+    }
+    document.addEventListener('keydown', handleEscape, true);
+    return () => document.removeEventListener('keydown', handleEscape, true);
+  }, [open]);
 
   const selectedIds = new Set(selectedTags.map((t) => t.id));
 
@@ -97,7 +113,7 @@ export function TagPicker({ selectedTags, onTagsChange, transactionId }: TagPick
       )}
 
       <div className={styles.dropdown}>
-        <button type="button" className={styles.trigger} onClick={() => setOpen(!open)}>
+        <button type="button" className={styles.trigger} ref={triggerRef} aria-expanded={open} onClick={() => setOpen(!open)}>
           + Add tag
         </button>
 
@@ -108,6 +124,7 @@ export function TagPicker({ selectedTags, onTagsChange, transactionId }: TagPick
               placeholder="Search or create tag..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
               autoFocus
               aria-label="Search tags"
               data-testid="tag-input"
@@ -115,7 +132,19 @@ export function TagPicker({ selectedTags, onTagsChange, transactionId }: TagPick
 
             <div role="listbox" aria-multiselectable="true" aria-label="Available tags">
             {filtered.map((tag) => (
-              <div key={tag.id} className={styles.option} onClick={() => toggleTag(tag)} role="option" aria-selected={selectedIds.has(tag.id)}>
+              <div
+                key={tag.id}
+                className={styles.option}
+                onClick={() => toggleTag(tag)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return;
+                  e.preventDefault(); // Enter must not submit the surrounding form.
+                  toggleTag(tag);
+                }}
+                role="option"
+                tabIndex={0}
+                aria-selected={selectedIds.has(tag.id)}
+              >
                 <input
                   type="checkbox"
                   className={styles.checkbox}
@@ -135,9 +164,9 @@ export function TagPicker({ selectedTags, onTagsChange, transactionId }: TagPick
             )}
 
             {canCreate && (
-              <div className={styles.createOption} onClick={handleCreate} data-testid="tag-create-btn">
+              <button type="button" className={styles.createOption} onClick={handleCreate} data-testid="tag-create-btn">
                 + Create &ldquo;{search.trim()}&rdquo;
-              </div>
+              </button>
             )}
           </div>
         )}

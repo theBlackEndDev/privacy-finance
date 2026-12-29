@@ -148,6 +148,7 @@ export function ColumnMappingStep({ headers, profiles, onBack, onNext, onProfile
                   <select
                     style={selectStyle}
                     value={fieldMap[h] ?? ''}
+                    aria-label={`Maps to for column ${h}`}
                     onChange={e => setFieldMap(prev => ({ ...prev, [h]: e.target.value }))}
                   >
                     {TARGET_FIELDS.map(f => (
@@ -165,7 +166,7 @@ export function ColumnMappingStep({ headers, profiles, onBack, onNext, onProfile
       <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
         <div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>Date format</div>
-          <select style={selectStyle} value={dateFormat} onChange={e => setDateFormat(e.target.value)}>
+          <select style={selectStyle} aria-label="Date format" value={dateFormat} onChange={e => setDateFormat(e.target.value)}>
             {DATE_FORMATS.map(f => (
               <option key={f.value} value={f.value}>{f.label}</option>
             ))}
@@ -174,7 +175,7 @@ export function ColumnMappingStep({ headers, profiles, onBack, onNext, onProfile
         {!hasDebitCredit && (
           <div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>Amount format</div>
-            <select style={selectStyle} value={amountFormat} onChange={e => setAmountFormat(e.target.value)}>
+            <select style={selectStyle} aria-label="Amount format" value={amountFormat} onChange={e => setAmountFormat(e.target.value)}>
               <option value="single">Single column (negative = expense)</option>
               <option value="single_flipped">Single column (positive = expense)</option>
             </select>
@@ -187,6 +188,7 @@ export function ColumnMappingStep({ headers, profiles, onBack, onNext, onProfile
         <input
           type="text"
           placeholder="Save as profile…"
+          aria-label="Profile name"
           value={profileName}
           onChange={e => setProfileName(e.target.value)}
           style={{

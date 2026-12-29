@@ -14,6 +14,7 @@ export function Tooltip({ text, align = 'center' }: TooltipProps) {
       <button
         type="button"
         className={styles.trigger}
+        aria-label="Help"
         aria-describedby={id}
       >
         ?

@@ -89,8 +89,9 @@ export function OnboardingWizard({ categories, onComplete }: OnboardingWizardPro
           />
 
           <div>
-            <label className={styles.selectLabel}>Account Type</label>
+            <label htmlFor="onboarding-type" className={styles.selectLabel}>Account Type</label>
             <select
+              id="onboarding-type"
               className={styles.select}
               value={type}
               onChange={(e) => { setType(e.target.value as Account['type']); setError(''); }}

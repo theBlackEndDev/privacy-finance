@@ -62,6 +62,7 @@ export function FileSelectStep({ accounts, onNext }: Props) {
         </div>
         <select
           value={accountId}
+          aria-label="Import into Account"
           onChange={e => setAccountId(e.target.value)}
           style={{
             background: 'var(--bg-input)',

@@ -3,6 +3,8 @@ import { Button } from '../ui/Button';
 import { importApi } from '../../api/import';
 import { useState } from 'react';
 import { useToast } from '../ui/Toast';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 
 interface Props {
   result: ImportResult;
@@ -26,6 +28,8 @@ export function ImportResultStep({ result, onViewTransactions, onImportAnother }
       setUndoing(false);
     }
   }
+
+  const undoFlow = useConfirmDelete<ImportResult>({ onConfirm: handleUndo });
 
   if (undone) {
     return (
@@ -68,7 +72,7 @@ export function ImportResultStep({ result, onViewTransactions, onImportAnother }
         <Button
           variant="danger"
           size="sm"
-          onClick={handleUndo}
+          onClick={() => undoFlow.request(result)}
           disabled={undoing}
         >
           {undoing ? 'Undoing…' : 'Undo Import'}
@@ -78,6 +82,16 @@ export function ImportResultStep({ result, onViewTransactions, onImportAnother }
           <Button variant="primary" onClick={onViewTransactions}>View Transactions</Button>
         </div>
       </div>
+
+      {undoFlow.pending && (
+        <ConfirmDialog
+          title="Undo Import"
+          message={`Remove the ${result.imported} transaction${result.imported !== 1 ? 's' : ''} added by this import? This cannot be undone.`}
+          confirmLabel="Remove Transactions"
+          onConfirm={undoFlow.confirm}
+          onCancel={undoFlow.cancel}
+        />
+      )}
     </div>
   );
 }

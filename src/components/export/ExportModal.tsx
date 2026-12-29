@@ -80,6 +80,7 @@ export function ExportModal({ onClose }: Props) {
           <select
             className={styles.select}
             value={format}
+            aria-label="Export format"
             onChange={e => setFormat(e.target.value as ExportFormat)}
             data-testid="export-format-select"
           >
@@ -98,6 +99,7 @@ export function ExportModal({ onClose }: Props) {
                 type="date"
                 className={styles.input}
                 value={dateFrom}
+                aria-label="From date"
                 onChange={e => setDateFrom(e.target.value)}
                 placeholder="From"
               />
@@ -105,6 +107,7 @@ export function ExportModal({ onClose }: Props) {
                 type="date"
                 className={styles.input}
                 value={dateTo}
+                aria-label="To date"
                 onChange={e => setDateTo(e.target.value)}
                 placeholder="To"
               />
@@ -119,6 +122,7 @@ export function ExportModal({ onClose }: Props) {
             <select
               className={styles.select}
               value={accountId}
+              aria-label="Account"
               onChange={e => setAccountId(e.target.value)}
             >
               <option value="">All Accounts</option>
