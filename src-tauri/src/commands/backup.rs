@@ -7,6 +7,7 @@ use crate::commands::encryption::{escape_pragma, is_db_encrypted};
 use crate::db::migrations::run_migrations;
 use crate::db::{remove_db_files, with_suffix, DbState};
 use crate::error::{AppError, AppResult};
+use crate::helpers::paths::validate_path;
 
 // ── BackupInfo ──────────────────────────────────────────────────────
 
@@ -20,14 +21,6 @@ pub struct BackupInfo {
     pub recurring_count: i64,
     pub date_range_from: Option<String>,
     pub date_range_to: Option<String>,
-}
-
-/// Validate that a path does not contain directory traversal sequences.
-fn validate_path(path: &str) -> AppResult<()> {
-    if path.contains("..") {
-        return Err(AppError::Validation("Path must not contain '..' traversal".into()));
-    }
-    Ok(())
 }
 
 // ── create_backup ───────────────────────────────────────────────────
@@ -513,6 +506,40 @@ mod tests {
         assert_eq!(count(&live, "SELECT is_debt FROM recurring_transactions WHERE id = 'old-bill'"), 0);
         assert_eq!(count(&live, "SELECT COUNT(*) FROM debts"), 0);
         assert_eq!(count(&live, "SELECT COUNT(*) FROM tags WHERE name = 'Debt'"), 1);
+    }
+
+    #[test]
+    fn restoring_keeps_category_groups_as_the_backup_had_them() {
+        const GROUPS: &str = "SELECT COUNT(*) FROM category_groups";
+        const GROUPED: &str = "SELECT COUNT(*) FROM categories WHERE group_id IS NOT NULL";
+        let count = |c: &Connection, sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        let cases = [
+            // Every group deleted: none may come back.
+            ("UPDATE categories SET group_id = NULL; DELETE FROM category_groups", 0, 0),
+            // A backup from before groups gets the defaults.
+            ("ALTER TABLE categories DROP COLUMN group_id; DROP TABLE category_groups", 4, 15),
+            // A group of the user's own comes back with its category.
+            ("UPDATE categories SET group_id = NULL; DELETE FROM category_groups;
+              INSERT INTO category_groups VALUES ('g', 'Pets', 0, '', '');
+              UPDATE categories SET group_id = 'g' WHERE name = 'Food'", 1, 1),
+        ];
+        for (sql, groups, grouped) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("backup.db");
+            let old = Connection::open(&path).unwrap();
+            run_migrations(&old).unwrap();
+            old.execute_batch(sql).unwrap();
+            drop(old);
+
+            let mut live = Connection::open_in_memory().unwrap();
+            run_migrations(&live).unwrap();
+            restore_backup_inner(path.to_str().unwrap(), None, &mut live).unwrap();
+            // The next start must not change the result either.
+            run_migrations(&live).unwrap();
+
+            assert_eq!(count(&live, GROUPS), groups, "{sql}");
+            assert_eq!(count(&live, GROUPED), grouped, "{sql}");
+        }
     }
 
     #[test]

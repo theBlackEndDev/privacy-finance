@@ -1,4 +1,7 @@
+import { save } from '@tauri-apps/plugin-dialog';
 import { Button } from '../ui/Button';
+import { useToast } from '../ui/Toast';
+import { exportApi } from '../../api/export';
 
 interface Props {
   data: unknown;
@@ -7,30 +10,22 @@ interface Props {
 }
 
 export function ReportExportButton({ data, filename, format }: Props) {
-  function handleExport() {
-    let content: string;
-    let mimeType: string;
-    let ext: string;
+  const toast = useToast();
 
-    if (format === 'json') {
-      content = JSON.stringify(toDollars(data), null, 2);
-      mimeType = 'application/json';
-      ext = 'json';
-    } else {
-      content = convertToCsv(data);
-      mimeType = 'text/csv';
-      ext = 'csv';
+  // A blob download does nothing in the packaged app: WKWebView cancels it.
+  async function handleExport() {
+    const content = format === 'json' ? JSON.stringify(toDollars(data), null, 2) : convertToCsv(data);
+    try {
+      const path = await save({
+        defaultPath: `${filename}.${format}`,
+        filters: [{ name: format.toUpperCase(), extensions: [format] }],
+      });
+      if (!path) return;
+      await exportApi.writeReport(path, content);
+      toast('Report exported');
+    } catch (e) {
+      toast(`Export failed: ${e}`, 'error');
     }
-
-    const blob = new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${filename}.${ext}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
   }
 
   return (

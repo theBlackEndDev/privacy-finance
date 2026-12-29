@@ -7,15 +7,17 @@ on:
       - 'v*.*.*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     name: Build on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     env:
-      HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.KEYCHAIN_PASSWORD != '' }}
+      # Only whether each secret is set. The secrets themselves go to the signing steps alone.
+      HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.KEYCHAIN_PASSWORD != '' }}
       HAS_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY != '' && secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY_P8 != '' }}
+      HAS_APPLE_ID: ${{ secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -53,17 +55,20 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.rust_targets }}
 
       - name: Install Linux system dependencies
@@ -105,63 +110,10 @@ jobs:
       - name: Install JS dependencies
         run: npm ci
 
-      - name: macOS signing/notarization readiness
-        if: runner.os == 'macOS'
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_PROVIDER_SHORT_NAME: ${{ secrets.APPLE_PROVIDER_SHORT_NAME }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+      # Compiles every dependency, so it must not see any secret.
+      - name: Compile
         shell: bash
-        run: |
-          has_apple_id_auth=false
-          has_api_key_auth=false
-          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
-            has_apple_id_auth=true
-          fi
-          if [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_KEY_P8" ]; then
-            has_api_key_auth=true
-          fi
-
-          {
-            echo "## macOS beta release readiness"
-            echo ""
-            echo "Target artifact: .dmg (beta distribution)"
-            echo "Target lane: ${{ matrix.artifact_name }}"
-            echo "Architectures covered by workflow: Apple Silicon + Intel (separate macOS artifacts)"
-            echo ""
-            echo "### Signing secrets"
-            for key in \
-              APPLE_CERTIFICATE \
-              APPLE_CERTIFICATE_PASSWORD \
-              APPLE_SIGNING_IDENTITY \
-              APPLE_TEAM_ID \
-              KEYCHAIN_PASSWORD; do
-              if [ -n "${!key}" ]; then
-                echo "- ${key}: configured"
-              else
-                echo "- ${key}: missing"
-              fi
-            done
-            echo ""
-            echo "### Notarization auth paths"
-            echo "- Apple ID auth ready: ${has_apple_id_auth}"
-            echo "- App Store Connect API key auth ready: ${has_api_key_auth}"
-            echo ""
-            echo "### Optional secret"
-            if [ -n "$APPLE_PROVIDER_SHORT_NAME" ]; then
-              echo "- APPLE_PROVIDER_SHORT_NAME: configured"
-            else
-              echo "- APPLE_PROVIDER_SHORT_NAME: not set"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: npm exec tauri -- build --no-bundle ${{ matrix.tauri_args }}
 
       - name: Import Apple signing certificate
         if: runner.os == 'macOS' && env.HAS_APPLE_CERT == 'true'
@@ -171,31 +123,20 @@ jobs:
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
-          echo "$APPLE_CERTIFICATE" | base64 --decode > certificate.p12
+          cert="$RUNNER_TEMP/certificate.p12"
+          trap 'rm -f "$cert"' EXIT
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$cert"
           security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
           security default-keychain -s build.keychain
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
           security set-keychain-settings -t 3600 -u build.keychain
-          security import certificate.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security import "$cert" -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
-          security find-identity -v -p codesigning build.keychain
 
-      - name: Write App Store Connect API key file
-        if: runner.os == 'macOS' && env.HAS_APPLE_API_KEY == 'true'
+      - name: Package macOS app, signed when the secrets are set
+        if: runner.os == 'macOS'
         shell: bash
         env:
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-        run: |
-          mkdir -p private_keys
-          printf '%s' "$APPLE_API_KEY_P8" > "private_keys/AuthKey_${APPLE_API_KEY}.p8"
-          echo "APPLE_API_KEY_PATH=$PWD/private_keys/AuthKey_${APPLE_API_KEY}.p8" >> "$GITHUB_ENV"
-
-      - name: Build desktop bundles
-        shell: bash
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -203,16 +144,33 @@ jobs:
           APPLE_PROVIDER_SHORT_NAME: ${{ secrets.APPLE_PROVIDER_SHORT_NAME }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
-          # Unset Apple variables whose secret is missing, so Tauri builds unsigned instead of failing.
-          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_TEAM_ID APPLE_ID APPLE_PASSWORD APPLE_PROVIDER_SHORT_NAME APPLE_API_KEY APPLE_API_ISSUER; do
-            if [ -z "${!v}" ]; then unset "$v"; fi
-          done
-          if [ -n "${{ matrix.tauri_args }}" ]; then
-            npm exec tauri -- build ${{ matrix.tauri_args }}
-          else
-            npm exec tauri -- build
+          if [ "$HAS_APPLE_CERT" = true ] && [ "$HAS_APPLE_API_KEY" = true ]; then
+            export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+            trap 'rm -f "$APPLE_API_KEY_PATH"' EXIT
+            printf '%s' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH"
           fi
+          unset APPLE_API_KEY_P8
+          # Without a certificate there is nothing to notarize, so build unsigned.
+          if [ "$HAS_APPLE_CERT" != true ]; then
+            unset APPLE_SIGNING_IDENTITY APPLE_TEAM_ID APPLE_ID APPLE_PASSWORD APPLE_PROVIDER_SHORT_NAME APPLE_API_KEY APPLE_API_ISSUER
+          fi
+          # Tauri treats an empty variable as set.
+          for v in APPLE_TEAM_ID APPLE_ID APPLE_PASSWORD APPLE_PROVIDER_SHORT_NAME APPLE_API_KEY APPLE_API_ISSUER; do
+            if [ -z "${!v:-}" ]; then unset "$v"; fi
+          done
+          {
+            echo "## macOS signing"
+            echo "- Certificate set: $HAS_APPLE_CERT"
+            echo "- Notarization set: API key $HAS_APPLE_API_KEY, Apple ID $HAS_APPLE_ID"
+          } >> "$GITHUB_STEP_SUMMARY"
+          npm exec tauri -- bundle ${{ matrix.tauri_args }}
+
+      - name: Package Windows and Linux installers
+        if: runner.os != 'macOS'
+        shell: bash
+        run: npm exec tauri -- bundle
 
       - name: Summarize expected artifacts
         shell: bash
@@ -225,22 +183,42 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload bundle artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.artifact_glob }}
           if-no-files-found: error
 
-      - name: Attach bundles to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  # The only job that can write to the repository. It runs no project code.
+  release:
+    name: Draft GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          files: ${{ matrix.artifact_glob }}
+          path: dist
+
+      - name: Attach installers to a draft release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          files: |
+            dist/**/*.dmg
+            dist/**/*.msi
+            dist/**/*-setup.exe
+            dist/**/*.deb
+            dist/**/*.rpm
+            dist/**/*.AppImage
+          fail_on_unmatched_files: true
           draft: true
           generate_release_notes: true
 
 # Future release hardening to add:
-# - enable actual macOS signing + notarization once Apple secrets are configured
+# - set the Apple secrets to turn on macOS signing and notarization (the steps above have not run with real ones yet)
 # - add Windows code-signing path
 # - add updater signing if/when auto-update is introduced
 # - split beta vs stable release channels

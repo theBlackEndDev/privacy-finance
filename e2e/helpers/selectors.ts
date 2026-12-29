@@ -93,6 +93,11 @@ export const sel = {
   // Category form
   catNameInput: byTestId('cat-name-input'),
   catTypeSelect: byTestId('cat-type-select'),
+  catGroupSelect: byTestId('cat-group-select'),
+  catNewGroupInput: byTestId('cat-new-group-input'),
+  createGroupBtn: byTestId('create-group-btn'),
+  groupNameInput: byTestId('group-name-input'),
+  groupSubmitBtn: byTestId('group-submit-btn'),
   catColorPicker: byTestId('cat-color-picker'),
   catSubmitBtn: byTestId('cat-submit-btn'),
   catRow: byTestIdPrefix('cat-row-'),
@@ -179,6 +184,7 @@ export const sel = {
   transferSubmitBtn: byTestId('transfer-submit-btn'),
 
   // Dashboard
+  dashboardMonth: byTestId('dashboard-month'),
   dashboardSummary: byTestId('dashboard-summary'),
   dashboardIncomeCard: byTestId('dashboard-income-card'),
   dashboardExpenseCard: byTestId('dashboard-expenses-card'),

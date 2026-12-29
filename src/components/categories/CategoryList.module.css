@@ -29,6 +29,35 @@
   margin-bottom: 8px;
 }
 
+.headerActions {
+  display: flex;
+  gap: 8px;
+}
+
+.group {
+  margin-bottom: 16px;
+}
+
+.groupHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-bottom: 6px;
+}
+
+.groupName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-right: auto;
+}
+
+.groupEmpty {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));

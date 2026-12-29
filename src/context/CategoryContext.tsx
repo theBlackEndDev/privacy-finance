@@ -1,9 +1,10 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
-import { Category } from '../types';
+import { Category, CategoryGroup } from '../types';
 import { categoriesApi } from '../api/categories';
 
 interface CategoryContextValue {
   categories: Category[];
+  groups: CategoryGroup[];
   loading: boolean;
   refresh: () => Promise<void>;
 }
@@ -12,12 +13,14 @@ const CategoryContext = createContext<CategoryContextValue | null>(null);
 
 export function CategoryProvider({ children }: { children: ReactNode }) {
   const [categories, setCategories] = useState<Category[]>([]);
+  const [groups, setGroups] = useState<CategoryGroup[]>([]);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
     try {
-      const data = await categoriesApi.getAll();
+      const [data, groupData] = await Promise.all([categoriesApi.getAll(), categoriesApi.getGroups()]);
       setCategories(data);
+      setGroups(groupData);
     } finally {
       setLoading(false);
     }
@@ -26,7 +29,7 @@ export function CategoryProvider({ children }: { children: ReactNode }) {
   useEffect(() => { refresh(); }, [refresh]);
 
   return (
-    <CategoryContext.Provider value={{ categories, loading, refresh }}>
+    <CategoryContext.Provider value={{ categories, groups, loading, refresh }}>
       {children}
     </CategoryContext.Provider>
   );

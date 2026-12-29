@@ -5,6 +5,7 @@ import {
 import { IncomeExpenseReport as IEReport } from '../../types';
 import { reportsApi } from '../../api/reports';
 import { formatCurrency } from '../../utils/formatCurrency';
+import { monthLabel } from '../../utils/formatDate';
 import { useReport } from './useReport';
 import { TICK_STYLE, TOOLTIP_STYLE, dollarTickFormatter } from './chartConfig';
 import styles from './IncomeExpenseReport.module.css';
@@ -26,7 +27,7 @@ export function IncomeExpenseReport({ startDate, endDate, onData }: Props) {
   }
 
   const chartData = data.months.map((m) => ({
-    month: m.month.slice(5),
+    month: monthLabel(m.month),
     income: m.income,
     expense: m.expense,
   }));

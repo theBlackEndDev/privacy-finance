@@ -15,16 +15,6 @@
   color: var(--text-muted);
 }
 
-.monthInput {
-  background: var(--bg-input);
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  color: var(--text-primary);
-  padding: 6px 10px;
-  font-size: 13px;
-  font-family: var(--font-mono);
-}
-
 .sectionTitle {
   font-size: 13px;
   font-weight: 600;

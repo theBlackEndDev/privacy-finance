@@ -28,6 +28,11 @@ function toSplitRows(splits: TransactionSplit[]): SplitRow[] {
   }));
 }
 
+/** One row holding the whole amount: the starting point for a new split. */
+function fullAmountRow(amount: number): SplitRow {
+  return { categoryId: '', amount: (amount / 100).toFixed(2), description: '' };
+}
+
 export function SplitEditor({ transactionId, parentAmount, categories, onSaved }: SplitEditorProps) {
   const [rows, setRows] = useState<SplitRow[]>([]);
   const [existing, setExisting] = useState(false);
@@ -40,9 +45,7 @@ export function SplitEditor({ transactionId, parentAmount, categories, onSaved }
         setRows(toSplitRows(splits));
         setExisting(true);
       } else {
-        setRows([
-          { categoryId: '', amount: (parentAmount / 100).toFixed(2), description: '' },
-        ]);
+        setRows([fullAmountRow(parentAmount)]);
       }
     }).catch(() => {});
   }, [transactionId, parentAmount]);
@@ -92,6 +95,9 @@ export function SplitEditor({ transactionId, parentAmount, categories, onSaved }
     onConfirm: async (id) => {
       try {
         await splitsApi.delete(id);
+        setRows([fullAmountRow(parentAmount)]);
+        setExisting(false);
+        setError('');
         onSaved();
       } catch (err) {
         setError(String(err));

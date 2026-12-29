@@ -40,11 +40,13 @@ export function GlobalSearch() {
   const [activeIndex, setActiveIndex] = useState(-1);
   const [mode, setMode] = useState<'keyword' | 'ai'>('keyword');
   const inputRef = useRef<HTMLInputElement>(null);
+  const latestQuery = useRef('');
   const { result: aiResult, loading: aiLoading, error: aiError, search: aiDoSearch, confirm: aiConfirm, decline: aiDecline, clear: aiClear } = useAISearch();
 
   const debouncedQuery = useDebounce(query, 250);
 
   const doSearch = useCallback(async (q: string) => {
+    latestQuery.current = q;
     if (q.trim().length === 0) {
       setResults([]);
       setIsOpen(false);
@@ -64,11 +66,15 @@ export function GlobalSearch() {
       aiClear();
       try {
         const data = await searchApi.searchFull(q, 10);
+        // A slower, older search must not replace the newer one.
+        if (latestQuery.current !== q) return;
         setResults(data);
-        setIsOpen(data.length > 0);
+        setIsOpen(true);
         setActiveIndex(-1);
       } catch {
+        if (latestQuery.current !== q) return;
         setResults([]);
+        setIsOpen(false);
       }
     }
   }, [aiDoSearch, aiClear]);
@@ -207,7 +213,7 @@ export function GlobalSearch() {
             </div>
           )}
           {mode === 'keyword' && results.length === 0 && query.trim().length > 0 && !aiLoading && (
-            <div className={styles.empty}>No results found</div>
+            <div className={styles.empty} role="status" data-testid="search-no-results">No results found</div>
           )}
         </div>
       )}

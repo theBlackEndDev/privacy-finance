@@ -62,3 +62,8 @@ export function formatDateISO(d: Date): string {
 export function todayISO(): string {
   return formatDateISO(new Date());
 }
+
+/** Short month name for chart axes: '2026-07' -> 'Jul'. */
+export function monthLabel(month: string): string {
+  return MONTH_NAMES[Number(month.slice(5)) - 1];
+}

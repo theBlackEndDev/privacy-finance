@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BudgetCategoryRow } from '../BudgetCategoryRow';
 import { BudgetDetailPanel } from '../BudgetDetailPanel';
@@ -77,6 +77,41 @@ describe('budget keyboard access', () => {
       expect(input).not.toHaveAttribute('role');
       expect(input.parentElement).toHaveAttribute('role', 'cell');
     }
+  });
+});
+
+describe('closing the budget panel', () => {
+  // fireEvent does not move focus, like a click that leaves the input unblurred.
+  const ways: [string, () => unknown][] = [
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+    ['the close button', () => userEvent.click(screen.getByRole('button', { name: 'Close panel' }))],
+    ['the backdrop', () => userEvent.click(screen.getByRole('dialog').previousElementSibling!)],
+    ['a close click without blur', () => fireEvent.click(screen.getByRole('button', { name: 'Close panel' }))],
+    ['a backdrop click without blur', () => fireEvent.click(screen.getByRole('dialog').previousElementSibling!)],
+  ];
+
+  function Panel({ onUpdateTarget }: { onUpdateTarget: (id: string, value: number | null) => void }) {
+    const [open, setOpen] = useState(true);
+    return open ? (
+      <BudgetDetailPanel row={row} year={2026} month={1} onClose={() => setOpen(false)} onUpdateTarget={onUpdateTarget} />
+    ) : null;
+  }
+
+  it.each(ways)('saves a typed target exactly once through %s', async (_, close) => {
+    const save = vi.fn();
+    render(<Panel onUpdateTarget={save} />);
+    await userEvent.type(screen.getByLabelText('Monthly target for Food'), '25');
+    await close();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(save).toHaveBeenCalledExactlyOnceWith('i1', 2500);
+  });
+
+  it.each(ways)('does not save invalid input through %s', async (_, close) => {
+    const save = vi.fn();
+    render(<Panel onUpdateTarget={save} />);
+    await userEvent.type(screen.getByLabelText('Monthly target for Food'), 'abc');
+    await close();
+    expect(save).not.toHaveBeenCalled();
   });
 });
 

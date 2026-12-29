@@ -3,6 +3,7 @@ import {
 } from 'recharts';
 import { MonthSummary } from '../../types';
 import { formatCurrency } from '../../utils/formatCurrency';
+import { monthLabel } from '../../utils/formatDate';
 import { dollarTickFormatter } from '../reports/chartConfig';
 import styles from './MonthlyTrendChart.module.css';
 
@@ -16,7 +17,7 @@ export function MonthlyTrendChart({ data }: Props) {
   }
 
   const chartData = data.map(d => ({
-    month: d.month.slice(5), // MM only for brevity
+    month: monthLabel(d.month),
     income: d.income,
     expense: Math.abs(d.expense),
   }));

@@ -23,7 +23,12 @@ export function BudgetDetailPanel({ row, year, month, onClose, onUpdateTarget }:
   );
   const targetRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  useDialog(panelRef, onClose);
+  // Escape and unmounting never deliver a blur, so blur first: that saves a typed target once.
+  const handleClose = useCallback(() => {
+    targetRef.current?.blur();
+    onClose();
+  }, [onClose]);
+  useDialog(panelRef, handleClose);
 
   useEffect(() => {
     setLoadingActivity(true);
@@ -57,9 +62,9 @@ export function BudgetDetailPanel({ row, year, month, onClose, onUpdateTarget }:
 
   const handleOverlayClick = useCallback((e: React.MouseEvent) => {
     if (e.target === e.currentTarget) {
-      onClose();
+      handleClose();
     }
-  }, [onClose]);
+  }, [handleClose]);
 
   return (
     <>
@@ -83,7 +88,7 @@ export function BudgetDetailPanel({ row, year, month, onClose, onUpdateTarget }:
               <span>Available: {formatCurrency(row.available)}</span>
             </div>
           </div>
-          <button className={styles.closeBtn} onClick={onClose} aria-label="Close panel">&times;</button>
+          <button className={styles.closeBtn} onClick={handleClose} aria-label="Close panel">&times;</button>
         </div>
 
         <div className={styles.body}>

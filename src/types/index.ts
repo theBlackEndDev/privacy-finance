@@ -45,12 +45,22 @@ export interface Category {
   updatedAt: string;
 }
 
+export interface CategoryGroup {
+  id: string;
+  name: string;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CreateCategoryInput {
   name: string;
   type: Category['type'];
   color?: string;
   icon?: string;
   sortOrder?: number;
+  groupId?: string | null;
+  newGroupName?: string;
 }
 
 export interface UpdateCategoryInput {
@@ -61,6 +71,7 @@ export interface UpdateCategoryInput {
   sortOrder?: number;
   isArchived?: boolean;
   groupId?: string | null;
+  newGroupName?: string;
 }
 
 // ── Transactions ──────────────────────────────────────────────────
@@ -589,7 +600,8 @@ export type CardType = 'total' | 'comparison' | 'budgetStatus' | 'transactionLis
 export interface TotalCardData { type: 'total'; label: string; amount: number; count: number; periodLabel: string; comparisonAmount?: number; comparisonCount?: number; changePct?: number; topItems: BreakdownItem[]; }
 export interface ComparisonCardData { type: 'comparison'; label: string; currentLabel: string; currentAmount: number; previousLabel: string; previousAmount: number; changeAmount: number; changePct: number; }
 export interface BudgetStatusCardData { type: 'budgetStatus'; items: BudgetStatusItem[]; periodLabel: string; }
-export interface TransactionListCardData { type: 'transactionList'; transactions: TransactionListItem[]; total: number; count: number; label: string; }
+/** `spent` and `received` cover every match, not only the listed rows. */
+export interface TransactionListCardData { type: 'transactionList'; transactions: TransactionListItem[]; total: number; spent: number; received: number; count: number; label: string; }
 export interface BreakdownCardData { type: 'breakdown'; label: string; items: BreakdownItem[]; total: number; }
 export interface AccountSummaryCardData { type: 'accountSummary'; accounts: AccountSummaryItem[]; netWorth: number; }
 

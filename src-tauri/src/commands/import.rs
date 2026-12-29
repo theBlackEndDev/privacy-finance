@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::db::DbState;
 use crate::error::{AppError, AppResult};
+use crate::helpers::paths::validate_path;
 use crate::helpers::timestamps::now_utc;
 use crate::models::import::{
     ColumnMapping, CsvPreview, ImportInput, ImportProfile, ImportResult,
@@ -253,6 +254,7 @@ fn parse_date_checked(date_str: &str, fmt: &str) -> Result<NaiveDate, String> {
 /// Read first 10 rows of a CSV file; return headers + preview rows + detected delimiter.
 #[tauri::command]
 pub fn preview_csv(file_path: String) -> AppResult<CsvPreview> {
+    validate_path(&file_path)?;
     let raw = fs::read(&file_path).map_err(AppError::Io)?;
     let text = decode_bytes(&raw);
 
@@ -292,6 +294,7 @@ pub fn import_csv(input: ImportInput, state: State<'_, DbState>) -> AppResult<Im
 }
 
 pub(crate) fn import_csv_inner(conn: &rusqlite::Connection, input: ImportInput) -> AppResult<ImportResult> {
+    validate_path(&input.file_path)?;
     let raw = fs::read(&input.file_path).map_err(AppError::Io)?;
     let fhash = file_hash(&raw);
     let text = decode_bytes(&raw);
@@ -543,7 +546,32 @@ pub(crate) fn import_csv_inner(conn: &rusqlite::Connection, input: ImportInput) 
 #[tauri::command]
 pub fn rollback_import(batch_id: String, state: State<'_, DbState>) -> AppResult<()> {
     let conn = state.write_conn.lock().unwrap();
+    rollback_import_inner(&conn, &batch_id)
+}
+
+pub(crate) fn rollback_import_inner(conn: &rusqlite::Connection, batch_id: &str) -> AppResult<()> {
     let tx = conn.unchecked_transaction()?;
+    // Imported rows are born cleared, so a reconciliation counts them in its balance
+    // without listing them in reconciliation_items. Check both.
+    let reconciled: bool = tx.query_row(
+        "SELECT EXISTS (
+             SELECT 1 FROM transactions t
+             JOIN reconciliations r ON r.status = 'completed'
+             WHERE t.import_batch_id = ?1 AND (
+                 EXISTS (SELECT 1 FROM reconciliation_items ri
+                         WHERE ri.reconciliation_id = r.id AND ri.transaction_id = t.id
+                           AND ri.is_reconciled = 1)
+                 OR (t.is_cleared = 1 AND t.account_id = r.account_id
+                     AND t.date <= r.statement_date AND t.created_at <= r.created_at)))",
+        [batch_id],
+        |row| row.get(0),
+    )?;
+    if reconciled {
+        return Err(AppError::Validation(
+            "Cannot undo this import: some of its transactions are part of a completed reconciliation. Nothing was deleted.".into(),
+        ));
+    }
+    // An unknown batch id is not an error: an import with only duplicates saves no batch.
     tx.execute(
         "DELETE FROM transactions WHERE import_batch_id = ?1",
         rusqlite::params![batch_id],

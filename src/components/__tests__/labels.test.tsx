@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { TransactionFiltersBar } from '../transactions/TransactionFilters';
 import { TransferForm } from '../transactions/TransferForm';
 import { RuleForm } from '../rules/RuleForm';
@@ -8,6 +9,8 @@ import { FileSelectStep } from '../import/FileSelectStep';
 import { ExportModal } from '../export/ExportModal';
 import { AccountForm } from '../accounts/AccountForm';
 import { CategoryForm } from '../categories/CategoryForm';
+import { CategoryList } from '../categories/CategoryList';
+import { GroupForm } from '../categories/GroupForm';
 import { ToastProvider } from '../ui/Toast';
 import { RecurringList } from '../recurring/RecurringList';
 import { ExchangeRateSettings } from '../settings/ExchangeRateSettings';
@@ -19,6 +22,7 @@ import { BudgetMonthNav } from '../budgets/BudgetMonthNav';
 import { BudgetDetailPanel } from '../budgets/BudgetDetailPanel';
 import { SettingsModal } from '../layout/SettingsModal';
 import { RulesPage } from '../../views/RulesPage';
+import { MonthPicker } from '../ui/MonthPicker';
 import type { BudgetCategoryRow, RecurringTransaction } from '../../types';
 
 vi.mock('../../context/AccountContext', () => ({ useAccounts: () => ({ accounts: [] }) }));
@@ -45,6 +49,7 @@ const budgetRow: BudgetCategoryRow = {
   itemId: 'i1', categoryId: 'c1', categoryName: 'Food', categoryColor: '#000',
   budgeted: 100, spent: 0, available: 100, rollover: false, rolloverAmount: 0, groupId: 'g', groupName: 'Home',
 };
+const group = { id: 'g', name: 'Home', sortOrder: 0, createdAt: '', updatedAt: '' };
 const recurring = { id: 'x1', payee: 'Rent', kind: 'expense', amount: 100, frequency: 'monthly', nextDate: '2026-02-01', isActive: true } as RecurringTransaction;
 
 describe.each([
@@ -56,6 +61,9 @@ describe.each([
   ['ExportModal', <ExportModal onClose={none} />],
   ['AccountForm', <AccountForm onSave={save} onClose={none} />],
   ['CategoryForm', <CategoryForm onSave={save} onClose={none} />],
+  ['CategoryList', <CategoryList categories={[]} groups={[group]} onAddGroup={none} onRenameGroup={none} onDeleteGroup={none}
+    onAdd={none} onEdit={none} onDelete={none} />, 'Rename group Home', 'Delete group Home', '+ Add Group'],
+  ['GroupForm', <GroupForm onSave={save} onClose={none} />],
   ['RecurringList', <RecurringList items={[recurring]} onEdit={none} onDelete={none} onToggleActive={none} />,
     'Pause Rent', 'Edit Rent', 'Delete Rent'],
   ['ExchangeRateSettings', <ExchangeRateSettings />, 'Delete rate USD/EUR on 2026-01-02'],
@@ -70,6 +78,7 @@ describe.each([
   ['BudgetDetailPanel', <BudgetDetailPanel row={budgetRow} year={2026} month={1} onClose={none} onUpdateTarget={none} />],
   ['SettingsModal', <SettingsModal onClose={none} />, 'Delete rate USD/EUR on 2026-01-02'],
   ['RulesPage', <RulesPage />, 'Delete rule Netflix'],
+  ['MonthPicker', <MonthPicker value="2026-01" onChange={none} />, 'Month: January 2026'],
 ] as [string, React.ReactElement, ...string[]][])('%s', (_, ui, ...buttons) => {
   it('gives every control and button a name', async () => {
     render(<ToastProvider>{ui}</ToastProvider>);
@@ -81,4 +90,10 @@ describe.each([
     }
     expect(screen.queryAllByRole('button', { name: /^[^\p{L}\p{N}]+$/u })).toEqual([]);
   });
+});
+
+it('names the new group input of CategoryForm', async () => {
+  render(<CategoryForm onSave={save} onClose={none} groups={[group]} />);
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Group' }), '+ New group…');
+  expect(screen.getByRole('textbox', { name: 'New group name' })).toBeInTheDocument();
 });

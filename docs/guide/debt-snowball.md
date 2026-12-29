@@ -135,3 +135,5 @@ but leave **Amount in your monthly total** alone. That keeps your snowball big.
 
 **You paid off a debt.** Hooray! Leave it in the list. If you remove it, its payment leaves your plan and your snowball
 shrinks.
+
+**Next:** [Your monthly check-in](monthly-check-in.md)

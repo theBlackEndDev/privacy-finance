@@ -1,5 +1,7 @@
 import { CategorizationRule } from '../../types';
 import { cx } from '../../utils/classNames';
+import { formatCurrency } from '../../utils/formatCurrency';
+import { isCentsRule, shownPattern } from '../../utils/ruleAmount';
 import styles from './RulesList.module.css';
 
 interface RulesListProps {
@@ -75,7 +77,14 @@ export function RulesList({ rules, onEdit, onDelete, onToggleActive, onMove, onT
                 </div>
               </td>
               <td>
-                <span className={styles.pattern}>{rule.pattern}</span>
+                <span className={styles.pattern}>{shownPattern(rule)}</span>
+                {isCentsRule(rule) && (
+                  <div className={styles.matchType} data-testid="rule-cents-note">
+                    {rule.matchType === 'exact'
+                      ? `Older rule in cents: matches ${formatCurrency(Number(rule.pattern))}`
+                      : 'Older rule: compared in cents'}
+                  </div>
+                )}
               </td>
               <td>
                 <span className={styles.applyCount}>{rule.applyCount}</span>

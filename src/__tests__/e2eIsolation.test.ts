@@ -13,7 +13,7 @@ describe('e2e isolation', () => {
     const build = pkg.scripts['test:e2e:build'];
     expect(build).toContain('--config src-tauri/tauri.e2e.conf.json');
     expect(build).toContain('CARGO_TARGET_DIR="$PWD/src-tauri/target/e2e"');
-    expect(wdio).toContain("'src-tauri/target/e2e/debug/tauri-app'");
+    expect(wdio).toContain("'src-tauri/target/e2e/debug/privacy-finance'");
   });
 
   it('only resets the database of that identifier', () => {
