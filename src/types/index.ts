@@ -60,6 +60,7 @@ export interface UpdateCategoryInput {
   icon?: string;
   sortOrder?: number;
   isArchived?: boolean;
+  groupId?: string | null;
 }
 
 // ── Transactions ──────────────────────────────────────────────────
@@ -153,6 +154,7 @@ export interface AccountBalance {
   accountName: string;
   accountType: string;
   balance: number; // cents
+  isArchived: boolean;
 }
 
 export interface DashboardData {
@@ -233,11 +235,11 @@ export interface CreateRecurringInput {
   description?: string;
   amount: number;
   kind: 'income' | 'expense' | 'transfer';
-  categoryId?: string;
-  transferToAccountId?: string;
+  categoryId?: string | null;
+  transferToAccountId?: string | null;
   frequency: Frequency;
   startDate: string;
-  endDate?: string;
+  endDate?: string | null;
   autoPost?: boolean;
   isDebt?: boolean;
 }
@@ -248,11 +250,11 @@ export interface UpdateRecurringInput {
   description?: string;
   amount?: number;
   kind?: string;
-  categoryId?: string;
-  transferToAccountId?: string;
+  categoryId?: string | null;
+  transferToAccountId?: string | null;
   frequency?: string;
   startDate?: string;
-  endDate?: string;
+  endDate?: string | null;
   nextDate?: string;
   isActive?: boolean;
   autoPost?: boolean;

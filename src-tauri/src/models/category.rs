@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use crate::helpers::serde_ext::double_option;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,5 +50,6 @@ pub struct UpdateCategoryInput {
     pub category_type: Option<String>,
     pub sort_order: Option<i64>,
     pub is_archived: Option<bool>,
+    #[serde(default, deserialize_with = "double_option")]
     pub group_id: Option<Option<String>>,
 }

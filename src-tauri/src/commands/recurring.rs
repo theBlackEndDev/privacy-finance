@@ -61,12 +61,15 @@ pub(crate) fn create_recurring_inner(conn: &rusqlite::Connection, input: CreateR
     let auto_post = input.auto_post.unwrap_or(false);
     let is_debt = input.is_debt.unwrap_or(false);
 
+    validate_amount(input.amount)?;
     validate_frequency(&input.frequency)?;
     validate_transfer_target(&input.kind, &input.account_id, input.transfer_to_account_id.as_deref())?;
     validate_date(&input.start_date, "start_date")?;
     if let Some(ref ed) = input.end_date {
         validate_date(ed, "end_date")?;
     }
+
+    let transfer_to = input.transfer_to_account_id.filter(|_| input.kind == "transfer");
 
     // next_date starts at start_date
     let next_date = &input.start_date;
@@ -79,7 +82,7 @@ pub(crate) fn create_recurring_inner(conn: &rusqlite::Connection, input: CreateR
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1, ?13, ?14, ?15, ?16)",
         rusqlite::params![
             id, input.account_id, payee, description, input.amount, input.kind,
-            input.category_id, input.transfer_to_account_id, input.frequency,
+            input.category_id, transfer_to, input.frequency,
             input.start_date, input.end_date, next_date,
             auto_post as i64, now, now, is_debt as i64,
         ],
@@ -93,7 +96,7 @@ pub(crate) fn create_recurring_inner(conn: &rusqlite::Connection, input: CreateR
         amount: input.amount,
         kind: input.kind,
         category_id: input.category_id,
-        transfer_to_account_id: input.transfer_to_account_id,
+        transfer_to_account_id: transfer_to,
         frequency: input.frequency,
         start_date: input.start_date.clone(),
         end_date: input.end_date,
@@ -139,23 +142,43 @@ pub(crate) fn update_recurring_inner(conn: &rusqlite::Connection, id: String, in
         )),
     ).map_err(|_| AppError::NotFound(format!("recurring transaction {id}")))?;
 
+    // Only what the caller sends is checked, so a legacy bad row can still be paused.
+    if let Some(amount) = input.amount {
+        validate_amount(amount)?;
+    }
+    if let Some(ref d) = input.start_date {
+        validate_date(d, "start_date")?;
+    }
+    if let Some(Some(ref d)) = input.end_date {
+        validate_date(d, "end_date")?;
+    }
+    if let Some(ref d) = input.next_date {
+        validate_date(d, "next_date")?;
+    }
+    let pausing = input.is_active == Some(false);
+
     let account_id = input.account_id.unwrap_or(current.0);
     let payee = input.payee.unwrap_or(current.1);
     let description = input.description.unwrap_or(current.2);
     let amount = input.amount.unwrap_or(current.3);
     let kind = input.kind.unwrap_or(current.4);
-    let category_id = if input.category_id.is_some() { input.category_id } else { current.5 };
-    let transfer_to = if input.transfer_to_account_id.is_some() { input.transfer_to_account_id } else { current.6 };
+    let category_id = input.category_id.unwrap_or(current.5);
+    let transfer_to = input
+        .transfer_to_account_id
+        .unwrap_or(current.6)
+        .filter(|_| kind == "transfer");
     let frequency = input.frequency.unwrap_or(current.7);
     let start_date = input.start_date.unwrap_or(current.8);
-    let end_date = if input.end_date.is_some() { input.end_date } else { current.9 };
+    let end_date = input.end_date.unwrap_or(current.9);
     let next_date = input.next_date.unwrap_or(current.10);
     let is_active = input.is_active.map(|b| b as i64).unwrap_or(current.11);
     let auto_post = input.auto_post.map(|b| b as i64).unwrap_or(current.12);
     let is_debt = input.is_debt.map(|b| b as i64).unwrap_or(current.13);
 
     validate_frequency(&frequency)?;
-    validate_transfer_target(&kind, &account_id, transfer_to.as_deref())?;
+    if !pausing {
+        validate_transfer_target(&kind, &account_id, transfer_to.as_deref())?;
+    }
 
     conn.execute(
         "UPDATE recurring_transactions SET
@@ -288,10 +311,22 @@ pub fn check_due_recurring(state: State<DbState>) -> AppResult<Vec<DueRecurringI
 pub fn generate_recurring_transactions(state: State<DbState>) -> AppResult<GenerateResult> {
     let conn = state.write_conn.lock().unwrap();
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-    generate_recurring_transactions_inner(&conn, &today)
+    generate_recurring_transactions_inner(&conn, &today, false)
 }
 
-pub(crate) fn generate_recurring_transactions_inner(conn: &rusqlite::Connection, today: &str) -> AppResult<GenerateResult> {
+/// Post the due items marked auto-post; the rest wait for the user to confirm.
+#[tauri::command]
+pub fn auto_post_recurring(state: State<DbState>) -> AppResult<GenerateResult> {
+    let conn = state.write_conn.lock().unwrap();
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    generate_recurring_transactions_inner(&conn, &today, true)
+}
+
+pub(crate) fn generate_recurring_transactions_inner(
+    conn: &rusqlite::Connection,
+    today: &str,
+    auto_post_only: bool,
+) -> AppResult<GenerateResult> {
     let today_date = NaiveDate::parse_from_str(&today, "%Y-%m-%d")
         .map_err(|e| AppError::Validation(format!("Invalid today date: {e}")))?;
 
@@ -299,10 +334,11 @@ pub(crate) fn generate_recurring_transactions_inner(conn: &rusqlite::Connection,
         "SELECT {SELECT_COLS} FROM recurring_transactions
          WHERE is_active = 1 AND next_date <= ?1
          AND (end_date IS NULL OR end_date >= next_date)
+         AND (auto_post = 1 OR NOT ?2)
          ORDER BY next_date ASC"
     ))?;
 
-    let items = stmt.query_map([today], |row| row_to_recurring(row))?
+    let items = stmt.query_map(rusqlite::params![today, auto_post_only], |row| row_to_recurring(row))?
         .collect::<Result<Vec<_>, _>>()?;
     drop(stmt);
 
@@ -316,11 +352,17 @@ pub(crate) fn generate_recurring_transactions_inner(conn: &rusqlite::Connection,
     let tx = conn.unchecked_transaction()?;
 
     for item in &items {
-        let mut cursor = NaiveDate::parse_from_str(&item.next_date, "%Y-%m-%d")
-            .map_err(|e| AppError::Validation(format!("Invalid next_date: {e}")))?;
-        let anchor_day = NaiveDate::parse_from_str(&item.start_date, "%Y-%m-%d")
-            .map_err(|e| AppError::Validation(format!("Invalid start_date: {e}")))?
-            .day();
+        // A broken item is skipped, next_date untouched, so it can't block the others.
+        let (Ok(mut cursor), Ok(start)) = (
+            NaiveDate::parse_from_str(&item.next_date, "%Y-%m-%d"),
+            NaiveDate::parse_from_str(&item.start_date, "%Y-%m-%d"),
+        ) else {
+            continue;
+        };
+        if item.kind == "transfer" && item.transfer_to_account_id.is_none() {
+            continue;
+        }
+        let anchor_day = start.day();
 
         while cursor <= today_date {
             let end_ok = item.end_date.as_ref().map_or(true, |ed| {
@@ -333,13 +375,7 @@ pub(crate) fn generate_recurring_transactions_inner(conn: &rusqlite::Connection,
             let date_str = cursor.format("%Y-%m-%d").to_string();
 
             if item.kind == "transfer" {
-                // Returning here drops `tx`, rolling back, so next_date is not advanced.
-                let to_account_id = item.transfer_to_account_id.as_deref().ok_or_else(|| {
-                    AppError::Validation(format!(
-                        "Recurring transfer {} has no transfer_to_account_id",
-                        item.id
-                    ))
-                })?;
+                let to_account_id = item.transfer_to_account_id.as_deref();
                 let group_id = Uuid::new_v4().to_string();
 
                 // Outgoing leg (negative)
@@ -411,6 +447,13 @@ pub(crate) fn generate_recurring_transactions_inner(conn: &rusqlite::Connection,
         generated_count: total_generated,
         items_processed,
     })
+}
+
+fn validate_amount(amount: i64) -> AppResult<()> {
+    if amount <= 0 {
+        return Err(AppError::Validation("Amount must be greater than zero".into()));
+    }
+    Ok(())
 }
 
 fn validate_date(s: &str, field: &str) -> AppResult<()> {
@@ -524,8 +567,9 @@ mod tests {
         let (from, to) = two_accounts(&conn);
 
         // Negative stored amount must still yield -abs / +abs legs.
-        create_recurring_inner(&conn, input(&from, Some(&to), -2500)).unwrap();
-        let res = generate_recurring_transactions_inner(&conn, "2026-01-15").unwrap();
+        create_recurring_inner(&conn, input(&from, Some(&to), 2500)).unwrap();
+        conn.execute("UPDATE recurring_transactions SET amount = -2500", []).unwrap();
+        let res = generate_recurring_transactions_inner(&conn, "2026-01-15", false).unwrap();
         assert_eq!(res.generated_count, 1);
 
         let out: i64 = conn.query_row(
@@ -538,25 +582,128 @@ mod tests {
         assert_eq!(inc, 2500);
     }
 
+    fn next_date(conn: &Connection, id: &str) -> String {
+        conn.query_row("SELECT next_date FROM recurring_transactions WHERE id = ?1", [id], |r| r.get(0)).unwrap()
+    }
+
+    fn txn_count(conn: &Connection) -> i64 {
+        conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0)).unwrap()
+    }
+
+    /// A legacy bad row: a transfer whose target account is gone.
+    fn broken_transfer(conn: &Connection) -> String {
+        let (from, to) = two_accounts(conn);
+        let rec = create_recurring_inner(conn, input(&from, Some(&to), 1000)).unwrap();
+        conn.execute("UPDATE recurring_transactions SET transfer_to_account_id = NULL WHERE id = ?1", [&rec.id]).unwrap();
+        rec.id
+    }
+
+    fn update(conn: &Connection, id: &str, json: serde_json::Value) -> AppResult<RecurringTransaction> {
+        update_recurring_inner(conn, id.to_string(), serde_json::from_value(json).unwrap())
+    }
+
     #[test]
-    fn recurring_transfer_without_target_errors_and_keeps_next_date() {
+    fn recurring_transfer_without_target_is_skipped_and_keeps_next_date() {
+        let conn = test_conn();
+        let broken = broken_transfer(&conn);
+        let before = txn_count(&conn);
+
+        let res = generate_recurring_transactions_inner(&conn, "2026-01-15", false).unwrap();
+        assert_eq!((res.generated_count, res.items_processed), (0, 0));
+        assert_eq!(next_date(&conn, &broken), "2026-01-01");
+        assert_eq!(txn_count(&conn), before);
+        assert!(conn.is_autocommit());
+    }
+
+    #[test]
+    fn one_broken_item_does_not_block_the_others() {
+        let conn = test_conn();
+        let broken = broken_transfer(&conn);
+        let (from, to) = two_accounts(&conn);
+        let healthy = create_recurring_inner(&conn, input(&from, Some(&to), 1000)).unwrap();
+        let bad_date = create_recurring_inner(&conn, input(&from, Some(&to), 1000)).unwrap();
+        conn.execute("UPDATE recurring_transactions SET next_date = '2026-01-xx' WHERE id = ?1", [&bad_date.id]).unwrap();
+
+        let res = generate_recurring_transactions_inner(&conn, "2026-01-15", false).unwrap();
+        assert_eq!((res.generated_count, res.items_processed), (1, 1));
+        assert_eq!(next_date(&conn, &healthy.id), "2026-02-01");
+        assert_eq!(next_date(&conn, &broken), "2026-01-01");
+    }
+
+    #[test]
+    fn broken_transfer_can_be_paused() {
+        let conn = test_conn();
+        let broken = broken_transfer(&conn);
+        assert!(!update(&conn, &broken, serde_json::json!({"isActive": false})).unwrap().is_active);
+    }
+
+    #[test]
+    fn rejects_non_positive_amounts_and_invalid_dates() {
         let conn = test_conn();
         let (from, to) = two_accounts(&conn);
-        let rec = create_recurring_inner(&conn, input(&from, Some(&to), 1000)).unwrap();
-        // Simulate legacy bad row.
-        conn.execute("UPDATE recurring_transactions SET transfer_to_account_id = NULL WHERE id = ?1", [&rec.id]).unwrap();
+        for amount in [0, -100] {
+            assert!(create_recurring_inner(&conn, input(&from, Some(&to), amount)).is_err());
+        }
+        let mut bad = input(&from, Some(&to), 100);
+        bad.start_date = "2026-02-30".into();
+        assert!(create_recurring_inner(&conn, bad).is_err());
 
-        let count = |c: &Connection| -> i64 {
-            c.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0)).unwrap()
-        };
-        let before = count(&conn);
-        let err = generate_recurring_transactions_inner(&conn, "2026-01-15");
-        assert!(matches!(err, Err(AppError::Validation(_))));
-        let next: String = conn.query_row(
-            "SELECT next_date FROM recurring_transactions WHERE id = ?1", [&rec.id], |r| r.get(0)).unwrap();
-        assert_eq!(next, "2026-01-01");
-        assert_eq!(count(&conn), before);
-        assert!(conn.is_autocommit());
+        let rec = create_recurring_inner(&conn, input(&from, Some(&to), 100)).unwrap();
+        for json in [
+            serde_json::json!({"amount": 0}),
+            serde_json::json!({"startDate": "soon"}),
+            serde_json::json!({"endDate": "2026-13-01"}),
+            serde_json::json!({"nextDate": ""}),
+        ] {
+            assert!(update(&conn, &rec.id, json.clone()).is_err(), "{json}");
+        }
+    }
+
+    #[test]
+    fn null_clears_category_end_date_and_transfer_target() {
+        let conn = test_conn();
+        let (from, to) = two_accounts(&conn);
+        let food: String = conn.query_row("SELECT id FROM categories WHERE name = 'Food'", [], |r| r.get(0)).unwrap();
+        let mut new = input(&from, None, 100);
+        new.kind = "expense".into();
+        new.category_id = Some(food.clone());
+        new.end_date = Some("2026-12-31".into());
+        let rec = create_recurring_inner(&conn, new).unwrap();
+
+        let kept = update(&conn, &rec.id, serde_json::json!({"payee": "x"})).unwrap();
+        assert_eq!((kept.category_id, kept.end_date), (Some(food), Some("2026-12-31".to_string())));
+        let cleared = update(&conn, &rec.id, serde_json::json!({"categoryId": null, "endDate": null})).unwrap();
+        assert_eq!((cleared.category_id, cleared.end_date), (None, None));
+
+        // Paused, so clearing the target alone is allowed.
+        let transfer = create_recurring_inner(&conn, input(&from, Some(&to), 100)).unwrap();
+        let paused = update(&conn, &transfer.id,
+            serde_json::json!({"isActive": false, "transferToAccountId": null})).unwrap();
+        assert_eq!(paused.transfer_to_account_id, None);
+
+        // Changing kind away from transfer drops the target.
+        let transfer = create_recurring_inner(&conn, input(&from, Some(&to), 100)).unwrap();
+        let changed = update(&conn, &transfer.id, serde_json::json!({"kind": "expense"})).unwrap();
+        assert_eq!(changed.transfer_to_account_id, None);
+        let stored: Option<String> = conn.query_row(
+            "SELECT transfer_to_account_id FROM recurring_transactions WHERE id = ?1",
+            [&transfer.id], |r| r.get(0)).unwrap();
+        assert_eq!(stored, None);
+    }
+
+    #[test]
+    fn auto_post_only_generates_auto_post_items() {
+        let conn = test_conn();
+        let (from, to) = two_accounts(&conn);
+        let manual = create_recurring_inner(&conn, input(&from, Some(&to), 100)).unwrap();
+        let mut new = input(&from, Some(&to), 200);
+        new.auto_post = Some(true);
+        let auto = create_recurring_inner(&conn, new).unwrap();
+
+        let res = generate_recurring_transactions_inner(&conn, "2026-01-15", true).unwrap();
+        assert_eq!((res.generated_count, res.items_processed), (1, 1));
+        assert_eq!(next_date(&conn, &auto.id), "2026-02-01");
+        assert_eq!(next_date(&conn, &manual.id), "2026-01-01");
     }
 
     #[test]

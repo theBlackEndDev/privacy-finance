@@ -8,7 +8,8 @@ interface Props {
   balances: AccountBalance[];
 }
 
-export function AccountBalances({ balances }: Props) {
+export function AccountBalances({ balances: allBalances }: Props) {
+  const balances = allBalances.filter(b => !b.isArchived);
   const total = balances.reduce((sum, b) => sum + b.balance, 0);
 
   return (

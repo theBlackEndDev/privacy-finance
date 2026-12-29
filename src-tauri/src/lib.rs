@@ -76,6 +76,7 @@ pub fn run() {
             commands::recurring::toggle_recurring_active,
             commands::recurring::check_due_recurring,
             commands::recurring::generate_recurring_transactions,
+            commands::recurring::auto_post_recurring,
             commands::search::search_transactions_full,
             commands::export::export_transactions_csv,
             commands::export::export_transactions_json,

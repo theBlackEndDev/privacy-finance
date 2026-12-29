@@ -51,6 +51,21 @@ pub fn create_transaction(
     state: State<DbState>,
 ) -> AppResult<Transaction> {
     let conn = state.write_conn.lock().unwrap();
+    create_transaction_inner(&conn, input)
+}
+
+pub(crate) fn create_transaction_inner(
+    conn: &rusqlite::Connection,
+    input: CreateTransactionInput,
+) -> AppResult<Transaction> {
+    // A transfer needs both legs; create_transfer makes them.
+    if input.kind == "transfer" {
+        return Err(AppError::Validation("Use a transfer to move money between accounts".to_string()));
+    }
+    if input.amount <= 0 {
+        return Err(AppError::Validation("Amount must be greater than zero".to_string()));
+    }
+
     let id = Uuid::new_v4().to_string();
     let now = now_utc();
     let payee = input.payee.unwrap_or_default();
@@ -68,8 +83,9 @@ pub fn create_transaction(
         ],
     )?;
 
-    drop(conn);
-    get_transaction(id, state)
+    let sql = format!("{SELECT} WHERE t.id = ?1");
+    conn.query_row(&sql, [&id], row_to_transaction)
+        .map_err(|_| AppError::NotFound(format!("transaction {id}")))
 }
 
 #[tauri::command]
@@ -124,12 +140,31 @@ pub(crate) fn update_transaction_inner(
         ));
     }
 
+    if let Some(ref new_kind) = input.kind {
+        if *new_kind != current.2 {
+            if current.2 == "transfer" || new_kind == "transfer" {
+                return Err(AppError::Validation(
+                    "Cannot change a transaction to or from a transfer".to_string(),
+                ));
+            }
+            if current.8 != 0 {
+                return Err(AppError::Validation(
+                    "Cannot change the kind of a split transaction; delete its splits first".to_string(),
+                ));
+            }
+        }
+    }
+    // Transfer legs are signed; income and expense are always positive.
+    if current.2 != "transfer" && input.amount.is_some_and(|a| a <= 0) {
+        return Err(AppError::Validation("Amount must be greater than zero".to_string()));
+    }
+
     let date_changed = input.date.is_some();
     let amount_changed = input.amount.is_some();
     let date = input.date.unwrap_or(current.0);
     let amount = input.amount.unwrap_or(current.1);
     let kind = input.kind.unwrap_or(current.2);
-    let category_id = if input.category_id.is_some() { input.category_id } else { current.3 };
+    let category_id = input.category_id.unwrap_or(current.3);
     let payee = input.payee.unwrap_or(current.4);
     let description = input.description.unwrap_or(current.5);
     let is_cleared = input.is_cleared.map(|b| b as i64).unwrap_or(current.6);
@@ -176,15 +211,15 @@ pub fn delete_transaction(id: String, state: State<DbState>) -> AppResult<()> {
 
 pub(crate) fn delete_transaction_inner(conn: &rusqlite::Connection, id: &str) -> AppResult<()> {
     let tx = conn.unchecked_transaction()?;
-    let group_id: Option<String> = tx
+    let (kind, group_id): (String, Option<String>) = tx
         .query_row(
-            "SELECT transfer_group_id FROM transactions WHERE id = ?1",
+            "SELECT kind, transfer_group_id FROM transactions WHERE id = ?1",
             [id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(|_| AppError::NotFound(format!("transaction {id}")))?;
 
-    match group_id {
+    match group_id.filter(|_| kind == "transfer") {
         Some(g) => tx.execute("DELETE FROM transactions WHERE transfer_group_id = ?1", [&g])?,
         None => tx.execute("DELETE FROM transactions WHERE id = ?1", [id])?,
     };
@@ -198,6 +233,13 @@ pub fn get_transactions(
     state: State<DbState>,
 ) -> AppResult<TransactionPage> {
     let conn = state.read_conn.lock().unwrap();
+    get_transactions_inner(&conn, filters)
+}
+
+pub(crate) fn get_transactions_inner(
+    conn: &rusqlite::Connection,
+    filters: TransactionFilters,
+) -> AppResult<TransactionPage> {
     let page = filters.page.unwrap_or(0).max(0);
     let page_size = filters.page_size.unwrap_or(50).clamp(1, 200);
 
@@ -214,7 +256,14 @@ pub fn get_transactions(
         params.push(Box::new(kind.clone()));
     }
     if let Some(ref category_id) = filters.category_id {
-        conditions.push(format!("t.category_id = ?{}", params.len() + 1));
+        // A split transaction belongs to its split categories, not the parent's.
+        let n = params.len() + 1;
+        conditions.push(format!(
+            "((t.is_split = 0 AND t.category_id = ?{n})
+              OR (t.is_split = 1 AND EXISTS (
+                  SELECT 1 FROM transaction_splits ts
+                  WHERE ts.transaction_id = t.id AND ts.category_id = ?{n})))"
+        ));
         params.push(Box::new(category_id.clone()));
     }
     if let Some(ref tag_id) = filters.tag_id {
@@ -383,4 +432,119 @@ pub(crate) fn create_transfer_inner(
             .map_err(|_| AppError::NotFound(format!("transaction {id}")))
     };
     Ok((fetch(&from_id)?, fetch(&to_id)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::migrations::{run_migrations, seed_test_data};
+    use rusqlite::Connection;
+    use serde_json::{json, Value};
+
+    fn test_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        run_migrations(&conn).unwrap();
+        seed_test_data(&conn).unwrap();
+        conn
+    }
+
+    fn id_of(conn: &Connection, sql: &str) -> String {
+        conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    fn account(conn: &Connection) -> String {
+        id_of(conn, "SELECT id FROM accounts WHERE name = 'Primary Checking'")
+    }
+
+    fn create(conn: &Connection, kind: &str, amount: i64, category: Option<&str>) -> AppResult<Transaction> {
+        create_transaction_inner(conn, serde_json::from_value(json!({
+            "accountId": account(conn), "date": "2026-05-01", "amount": amount,
+            "kind": kind, "categoryId": category,
+        })).unwrap())
+    }
+
+    fn update(conn: &Connection, id: &str, input: Value) -> AppResult<Transaction> {
+        update_transaction_inner(conn, id.to_string(), serde_json::from_value(input).unwrap())
+    }
+
+    fn transfer(conn: &Connection) -> (Transaction, Transaction) {
+        let to = id_of(conn, "SELECT id FROM accounts WHERE name = 'High-Yield Savings'");
+        create_transfer_inner(conn, serde_json::from_value(json!({
+            "fromAccountId": account(conn), "toAccountId": to, "amount": 500, "date": "2026-05-01",
+        })).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn create_rejects_transfer_and_non_positive_amount() {
+        let conn = test_conn();
+        for (kind, amount) in [("transfer", 100), ("expense", 0), ("income", -100)] {
+            assert!(matches!(create(&conn, kind, amount, None), Err(AppError::Validation(_))), "{kind} {amount}");
+        }
+        assert_eq!(create(&conn, "expense", 100, None).unwrap().amount, 100);
+    }
+
+    #[test]
+    fn update_rejects_transfer_kind_change_bad_amount_and_split_kind() {
+        let conn = test_conn();
+        let plain = create(&conn, "expense", 100, None).unwrap();
+        let (leg, _) = transfer(&conn);
+
+        assert!(update(&conn, &plain.id, json!({"kind": "transfer"})).is_err());
+        assert!(update(&conn, &leg.id, json!({"kind": "expense"})).is_err());
+        assert!(update(&conn, &plain.id, json!({"amount": 0})).is_err());
+        assert!(update(&conn, &plain.id, json!({"amount": -5})).is_err());
+        // Transfer legs stay signed, and resending the same kind is fine.
+        assert_eq!(update(&conn, &leg.id, json!({"kind": "transfer", "amount": -700})).unwrap().amount, -700);
+        assert_eq!(update(&conn, &plain.id, json!({"kind": "income"})).unwrap().kind, "income");
+
+        conn.execute("UPDATE transactions SET is_split = 1 WHERE id = ?1", [&plain.id]).unwrap();
+        assert!(update(&conn, &plain.id, json!({"kind": "expense"})).is_err());
+        assert!(update(&conn, &plain.id, json!({"kind": "income", "payee": "x"})).is_ok());
+    }
+
+    #[test]
+    fn delete_follows_the_group_only_for_transfers() {
+        let conn = test_conn();
+        let (a, b) = transfer(&conn);
+        // A non-transfer row that carries a group id (left by an old kind change).
+        conn.execute("UPDATE transactions SET kind = 'expense', amount = 500 WHERE id = ?1", [&a.id]).unwrap();
+        delete_transaction_inner(&conn, &a.id).unwrap();
+        let peer: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM transactions WHERE id = ?1", [&b.id], |r| r.get(0)).unwrap();
+        assert_eq!(peer, 1);
+    }
+
+    #[test]
+    fn update_category_null_clears_and_missing_keeps() {
+        let conn = test_conn();
+        let food = id_of(&conn, "SELECT id FROM categories WHERE name = 'Food'");
+        let t = create(&conn, "expense", 100, Some(&food)).unwrap();
+
+        assert_eq!(update(&conn, &t.id, json!({"payee": "x"})).unwrap().category_id, Some(food));
+        assert_eq!(update(&conn, &t.id, json!({"categoryId": null})).unwrap().category_id, None);
+    }
+
+    #[test]
+    fn category_filter_matches_split_categories_not_parent() {
+        let conn = test_conn();
+        let food = id_of(&conn, "SELECT id FROM categories WHERE name = 'Food'");
+        let transport = id_of(&conn, "SELECT id FROM categories WHERE name = 'Transportation'");
+        let t = create(&conn, "expense", 1000, Some(&food)).unwrap();
+        conn.execute("UPDATE transactions SET is_split = 1 WHERE id = ?1", [&t.id]).unwrap();
+        conn.execute(
+            "INSERT INTO transaction_splits (id, transaction_id, category_id, amount, description, created_at)
+             VALUES ('s1', ?1, ?2, 1000, '', '')",
+            [&t.id, &transport],
+        ).unwrap();
+
+        let found = |category: &str| -> bool {
+            let filters = serde_json::from_value(json!({"categoryId": category, "dateFrom": "2026-05-01"})).unwrap();
+            let page = get_transactions_inner(&conn, filters).unwrap();
+            assert_eq!(page.total as usize, page.items.len());
+            page.items.iter().any(|i| i.id == t.id)
+        };
+        assert!(found(&transport));
+        assert!(!found(&food));
+    }
 }

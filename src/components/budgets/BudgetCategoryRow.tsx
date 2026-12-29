@@ -82,7 +82,7 @@ export function BudgetCategoryRow({ row, onUpdateBudgeted, onToggleRollover, onS
         />
       </div>
       <div className={styles.progressCell} data-testid={`budget-progress-${row.itemId}`}>
-        <BudgetProgressBar spent={row.spent} budgeted={row.budgeted} />
+        <BudgetProgressBar spent={row.spent} budgeted={row.budgeted + row.rolloverAmount} />
       </div>
     </>
   );

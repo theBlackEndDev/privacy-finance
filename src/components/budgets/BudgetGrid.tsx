@@ -6,6 +6,7 @@ import { BudgetCategoryRow } from './BudgetCategoryRow';
 import { Tooltip } from '../ui/Tooltip';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import styles from './BudgetGrid.module.css';
+import rowStyles from './BudgetCategoryRow.module.css';
 
 const UNGROUPED = '__ungrouped__';
 
@@ -71,6 +72,10 @@ export function BudgetGrid({ items, summary, onUpdateBudgeted, onToggleRollover,
 
   const groups = useMemo(() => groupItems(items), [items]);
   const hasGroups = groups.some(g => g.groupId !== UNGROUPED);
+  // Spending that no row covers, so that rows + this line add up to Totals.
+  const uncategorized = summary
+    ? summary.totalSpent - items.reduce((sum, i) => sum + i.spent, 0)
+    : 0;
 
   return (
     <div className={styles.container}>
@@ -148,6 +153,20 @@ export function BudgetGrid({ items, summary, onUpdateBudgeted, onToggleRollover,
               onToggleRollover={onToggleRollover}
             />
           ))
+        )}
+
+        {uncategorized !== 0 && (
+          <div className={rowStyles.row} role="row">
+            <div className={rowStyles.category} role="cell">
+              <span className={rowStyles.name}>Uncategorized</span>
+            </div>
+            <span role="cell" />
+            <span className={rowStyles.amount} role="cell">{formatCurrency(uncategorized)}</span>
+            <span className={cx(rowStyles.available, rowStyles.negative)} role="cell">
+              {formatCurrency(-uncategorized)}
+            </span>
+            <span role="cell" />
+          </div>
         )}
 
         {/* Summary row */}

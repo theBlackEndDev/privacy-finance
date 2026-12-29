@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use crate::helpers::serde_ext::double_option;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,11 +48,14 @@ pub struct UpdateRecurringInput {
     pub description: Option<String>,
     pub amount: Option<i64>,
     pub kind: Option<String>,
-    pub category_id: Option<String>,
-    pub transfer_to_account_id: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub category_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub transfer_to_account_id: Option<Option<String>>,
     pub frequency: Option<String>,
     pub start_date: Option<String>,
-    pub end_date: Option<String>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub end_date: Option<Option<String>>,
     pub next_date: Option<String>,
     pub is_active: Option<bool>,
     pub auto_post: Option<bool>,

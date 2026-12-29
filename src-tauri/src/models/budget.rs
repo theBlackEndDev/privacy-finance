@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use crate::helpers::serde_ext::double_option;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,5 +51,6 @@ pub struct BudgetSummary {
 pub struct UpdateBudgetItemInput {
     pub budgeted: Option<i64>,
     pub rollover: Option<bool>,
+    #[serde(default, deserialize_with = "double_option")]
     pub target_amount: Option<Option<i64>>,
 }
