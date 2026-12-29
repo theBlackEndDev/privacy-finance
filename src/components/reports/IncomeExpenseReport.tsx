@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useCallback } from 'react';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts';
 import { IncomeExpenseReport as IEReport } from '../../types';
 import { reportsApi } from '../../api/reports';
 import { formatCurrency } from '../../utils/formatCurrency';
-import { useToast } from '../ui/Toast';
+import { useReport } from './useReport';
 import { TICK_STYLE, TOOLTIP_STYLE, dollarTickFormatter } from './chartConfig';
 import styles from './IncomeExpenseReport.module.css';
 
@@ -16,22 +16,10 @@ interface Props {
 }
 
 export function IncomeExpenseReport({ startDate, endDate, onData }: Props) {
-  const toast = useToast();
-  const [data, setData] = useState<IEReport | null>(null);
+  const handleData = useCallback((d: IEReport) => onData?.(d.months), [onData]);
+  const { data, status } = useReport(reportsApi.getIncomeExpense, startDate, endDate, 'income/expense', styles.empty, handleData);
 
-  useEffect(() => {
-    if (!startDate || !endDate) return;
-    let cancelled = false;
-    reportsApi.getIncomeExpense(startDate, endDate).then((d) => {
-      if (cancelled) return;
-      setData(d);
-      onData?.(d.months);
-    }).catch((err) => {
-      if (cancelled) return;
-      toast(`Failed to load income/expense: ${err}`, 'error');
-    });
-    return () => { cancelled = true; };
-  }, [startDate, endDate, onData, toast]);
+  if (status) return status;
 
   if (!data || data.months.length === 0) {
     return <div className={styles.empty}>No data for selected period</div>;

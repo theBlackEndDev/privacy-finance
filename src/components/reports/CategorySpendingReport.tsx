@@ -1,11 +1,9 @@
-import { useState, useEffect } from 'react';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell,
 } from 'recharts';
-import { CategorySpendingRow } from '../../types';
 import { reportsApi } from '../../api/reports';
 import { formatCurrency } from '../../utils/formatCurrency';
-import { useToast } from '../ui/Toast';
+import { useReport } from './useReport';
 import { TICK_STYLE, TOOLTIP_STYLE, dollarTickFormatter } from './chartConfig';
 import styles from './CategorySpendingReport.module.css';
 
@@ -16,22 +14,9 @@ interface Props {
 }
 
 export function CategorySpendingReport({ startDate, endDate, onData }: Props) {
-  const toast = useToast();
-  const [data, setData] = useState<CategorySpendingRow[]>([]);
+  const { data = [], status } = useReport(reportsApi.getCategorySpending, startDate, endDate, 'category spending', styles.empty, onData);
 
-  useEffect(() => {
-    if (!startDate || !endDate) return;
-    let cancelled = false;
-    reportsApi.getCategorySpending(startDate, endDate).then((d) => {
-      if (cancelled) return;
-      setData(d);
-      onData?.(d);
-    }).catch((err) => {
-      if (cancelled) return;
-      toast(`Failed to load category spending: ${err}`, 'error');
-    });
-    return () => { cancelled = true; };
-  }, [startDate, endDate, onData, toast]);
+  if (status) return status;
 
   if (data.length === 0) {
     return <div className={styles.empty}>No spending data for selected period</div>;

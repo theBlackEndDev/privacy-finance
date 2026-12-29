@@ -84,6 +84,7 @@ export function ReportDateRange({ startDate, endDate, onChange }: Props) {
             type="date"
             className={styles.dateInput}
             value={startDate}
+            aria-label="Start date"
             onChange={(e) => onChange(e.target.value, endDate)}
           />
           <span className={styles.separator}>to</span>
@@ -91,6 +92,7 @@ export function ReportDateRange({ startDate, endDate, onChange }: Props) {
             type="date"
             className={styles.dateInput}
             value={endDate}
+            aria-label="End date"
             onChange={(e) => onChange(startDate, e.target.value)}
           />
         </div>
