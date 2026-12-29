@@ -57,10 +57,15 @@ Click **Budgets**, then ▶. Click **Copy Last Month**, then **Apply Rollover**.
 
 ## 6. Look at how you did
 
-Click **Dashboard**. The box at the top right shows the month, year first. To see another month, type it the same way,
-like `2027-02`.
+Click **Dashboard**. The button at the top right shows the month, like **January 2027**. To see another month:
 
-![The dashboard for January with income, expenses and two charts](images/checkin-dashboard.png)
+1. Click that button. A small calendar opens.
+2. Use ‹ and › to pick the year.
+3. Click the month.
+
+To come back, open it again and click **This month**.
+
+![The dashboard for January with a box around the month button, income, expenses and two charts](images/checkin-dashboard.png)
 
 - **Income** is the money that came in: **$1,800.00**.
 - **Expenses** is the money you spent: **$514.60**.
@@ -70,6 +75,9 @@ The ring shows which categories took the most.
 
 For more, click **Reports**. Pick a time, like **Last Month** or **This Year**. Then pick **Income/Expense**,
 **Categories**, **Cash Flow**, **Net Worth**, **Tags** or **Payees**. *Net worth* is what you have minus what you owe.
+
+To keep a report as a file, click **Export CSV** or **Export JSON** at the top, and pick where to save it. **CSV** opens
+in programs like Excel. **JSON** is for other computer programs.
 
 ## 7. Save a copy
 

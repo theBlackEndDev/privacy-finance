@@ -5,95 +5,23 @@
 //
 // The docs copy has its own app identifier, so it has its own database. Your real
 // data is never opened. macOS only (it crops pictures with sips).
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
+import { ROOT, buildApp, sleep, startApp } from './lib/app-driver.mjs';
 
-const IDENTIFIER = 'com.privacyfinance.docs';
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const IMAGES = join(ROOT, 'docs/guide/images');
-const TARGET = join(ROOT, 'src-tauri/target/docs');
-const DATA = join(homedir(), 'Library/Application Support', IDENTIFIER);
-const DRIVER = 'http://127.0.0.1:4445';
 const TODAY = '2027-01-15T10:00:00';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function call(method, path, body) {
-  const res = await fetch(DRIVER + path, {
-    method,
-    headers: { 'content-type': 'application/json' },
-    body: body && JSON.stringify(body),
-  });
-  const { value } = await res.json();
-  if (value?.error) throw new Error(`${path}: ${value.message}`);
-  return value;
-}
-
-const portOpen = () => fetch(`${DRIVER}/status`).then(() => true, () => false);
-
-if (!process.argv.includes('--skip-build')) {
-  execFileSync('npx', [
-    'tauri', 'build', '--debug', '--no-bundle', '--features', 'e2e',
-    '--config', JSON.stringify({ identifier: IDENTIFIER }),
-  ], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, CARGO_TARGET_DIR: TARGET } });
-}
-
-if (await portOpen()) throw new Error('Port 4445 is in use. Close the other test copy of the app first.');
-rmSync(DATA, { recursive: true, force: true });
+buildApp();
+const { run, click, fill, text, includes, steady, screenshot, kill } = await startApp();
 mkdirSync(IMAGES, { recursive: true });
-const app = spawn(join(TARGET, 'debug/privacy-finance'), { stdio: 'ignore' });
 // Backups and exports made while taking pictures go here, and nowhere else.
 const SAVED = mkdtempSync(join(tmpdir(), 'pf-docs-'));
 
 try {
-  for (let i = 0; !(await portOpen()); i++) {
-    if (i > 60) throw new Error('The app did not start.');
-    await sleep(500);
-  }
-  await sleep(2000);
-  const session = `/session/${(await call('POST', '/session', { capabilities: { alwaysMatch: {} } })).sessionId}`;
-
-  /** Runs code in the app. `find` accepts a CSS selector, or "text=Label" for a button or label. */
-  async function run(body, ...args) {
-    const script = `const done = arguments[arguments.length - 1], args = arguments[0];
-      const visible = (e) => e.getClientRects().length > 0;
-      const find = (s) => {
-        if (!s.startsWith('text=')) return document.querySelector(s);
-        const all = [...document.querySelectorAll('button, label, [role=option], h2')].filter(visible);
-        const t = s.slice(5);
-        return all.filter((e) => e.textContent.trim() === t).pop() ?? all.filter((e) => e.textContent.includes(t)).pop();
-      };
-      const need = async (s) => {
-        for (let i = 0; i < 50; i++) { const e = find(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); }
-        throw new Error('Not found: ' + s);
-      };
-      (async () => { ${body} })().then((v) => done({ ok: v ?? null }), (e) => done({ err: String(e && e.message || e) }));`;
-    const out = await call('POST', `${session}/execute/async`, { script, args: [args] });
-    if (out.err) throw new Error(out.err);
-    return out.ok;
-  }
-
-  const click = async (s) => { await run('(await need(args[0])).click()', s); await sleep(500); };
-  const fill = (s, value) => run(`const e = await need(args[0]);
-    const proto = e.tagName === 'SELECT' ? HTMLSelectElement : HTMLInputElement;
-    const v = e.tagName === 'SELECT' ? [...e.options].find((o) => o.text.trim().startsWith(args[1]))?.value : args[1];
-    if (v === undefined) throw new Error('No option ' + args[1]);
-    Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(e, v);
-    e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
-    e.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));`, s, value);
-  const text = (s) => run('return (await need(args[0])).innerText', s);
-  const includes = async (s, expected) => {
-    for (let i = 0; i < 20; i++) {
-      if ((await text(s)).includes(expected)) return;
-      await sleep(150);
-    }
-    assert.fail(`Expected "${expected}" in ${s}, got:\n${await text(s)}`);
-  };
-
   /** Saves a picture. `ring` outlines what to click. `crop` limits it to one element. */
   async function shot(name, { ring, crop } = {}) {
     await run(`for (let i = 0; i < 50 && document.querySelector('[data-testid=toast]'); i++) await new Promise((r) => setTimeout(r, 100));`);
@@ -115,7 +43,7 @@ try {
         h: (b ? Math.min(innerHeight, b.bottom + pad) : Math.min(innerHeight, document.querySelector('[data-testid=sidebar]')?.getBoundingClientRect().bottom ?? innerHeight)) - y, scale: devicePixelRatio };`, ring ?? null, crop ?? null);
     await sleep(400);
     const file = join(IMAGES, `${name}.png`);
-    writeFileSync(file, Buffer.from(await call('GET', `${session}/screenshot`), 'base64'));
+    writeFileSync(file, await screenshot());
     const px = (n) => String(Math.round(n * box.scale));
     execFileSync('sips', ['-c', px(box.h), px(box.w), '--cropOffset', px(box.y), px(box.x), file], { stdio: 'ignore' });
     if (box.w * box.scale > 1600) execFileSync('sips', ['--resampleWidth', '1600', file], { stdio: 'ignore' });
@@ -296,17 +224,48 @@ try {
   }
   const scrollTo = (s) => run(`(await need(args[0])).scrollIntoView({ block: 'center' }); await new Promise((r) => setTimeout(r, 200));`, s);
 
-  // The test window is often hidden behind others, where animations stall, and the
-  // real mouse may rest on it. Turn off both for the pictures from here on.
-  const steady = () => run(`const s = document.createElement('style');
-    s.textContent = '* { transition: none !important; animation: none !important; pointer-events: none !important; }';
-    document.head.append(s);
-    window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 16);
-    window.cancelAnimationFrame = clearTimeout;`);
   await steady();
   const section = (n) => `[data-testid=settings-modal] > div:nth-child(${n})`;
 
   console.log('Categories');
+  // Groups, done the way categories.md says. The example group and category are
+  // removed again, so the later pictures don't change.
+  const petRow = (button) => run(`const row = [...document.querySelectorAll('[data-testid^=cat-row-]')].find((r) => r.textContent.includes('Pet Food'));
+    [...row.querySelectorAll('button')].find((b) => b.textContent === args[0]).click();`, button).then(() => sleep(500));
+  const groupOfPetFood = () => run(`const row = [...document.querySelectorAll('[data-testid^=cat-row-]')].find((r) => r.textContent.includes('Pet Food'));
+    return row.parentElement.parentElement.querySelector('h3').textContent;`);
+  await click('[data-testid=nav-categories]');
+  await includes('[data-testid=main-content]', 'Essentials');
+  await shot('categories-groups', { ring: 'text=+ Add Group' });
+  await click('text=+ Add Category');
+  await fill('[data-testid=cat-name-input]', 'Pet Food');
+  await fill('[data-testid=cat-group-select]', '+ New group…');
+  await fill('[data-testid=cat-new-group-input]', 'Pets');
+  await shot('categories-group-pick', { ring: '[data-testid=cat-group-select]', crop: DIALOG });
+  await click('[data-testid=cat-submit-btn]');
+  await includes('[data-testid=main-content]', 'Pet Food');
+  assert.equal(await groupOfPetFood(), 'Pets');
+  await click('[aria-label="Delete group Pets"]');
+  await includes('body', 'Its categories are kept and move to Ungrouped.');
+  await click('[data-testid=confirm-yes]');
+  assert.equal(await groupOfPetFood(), 'Ungrouped');
+  await click('text=+ Add Group');
+  await fill('[data-testid=group-name-input]', 'Animals');
+  await click('[data-testid=group-submit-btn]');
+  await petRow('Edit');
+  await fill('[data-testid=cat-group-select]', 'Animals');
+  await click('[data-testid=cat-submit-btn]');
+  assert.equal(await groupOfPetFood(), 'Animals');
+  await click('[aria-label="Rename group Animals"]');
+  await fill('[data-testid=group-name-input]', 'Pets');
+  await click('[data-testid=group-submit-btn]');
+  assert.equal(await groupOfPetFood(), 'Pets');
+  await click('[aria-label="Delete group Pets"]');
+  await click('[data-testid=confirm-yes]');
+  await petRow('Delete');
+  await click('[data-testid=confirm-yes]');
+  assert.ok(!(await text('[data-testid=main-content]')).includes('Pet Food'));
+
   // The card file listed our card payment as money in. Fix it the way import.md says.
   await click('[data-testid=nav-transactions]');
   await openRow('Payment Thank You');
@@ -456,18 +415,34 @@ try {
   await click('text=Done');
 
   await click('[data-testid=nav-dashboard]');
+  // The month button, used the way monthly-check-in.md says.
+  const month = '[data-testid=dashboard-month]';
+  await includes(month, 'January 2027');
+  await click(month);
+  await click('[aria-label="Next year"]');
+  await click('[aria-label="February"]');
+  await includes(month, 'February 2028');
+  await click(month);
+  await click('text=This month');
+  await includes(month, 'January 2027');
   for (const fact of ['$1,800.00', '$514.60', '$1,285.40']) await includes('[data-testid=dashboard-summary]', fact);
   await sleep(2500); // the charts draw themselves
   assert.ok(await run(`return document.querySelectorAll('[data-testid=main-content] .recharts-sector').length`) > 0);
   // Leave out the lower half of the page, which would be cut in two.
   await run(`document.querySelector('[data-testid=dashboard-summary]').lastElementChild.style.display = 'none'`);
-  await shot('checkin-dashboard', { crop: '[data-testid=dashboard-summary]' });
+  await shot('checkin-dashboard', { ring: month, crop: '[data-testid=dashboard-summary]' });
   await click('[data-testid=nav-reports]');
   await click('[data-testid=report-tab-categories]');
   await includes('[data-testid=main-content]', '$119.05'); // Food counts only its share of the split
   await click('[data-testid=report-tab-tags]');
   await includes('[data-testid=main-content]', 'Party');
   await includes('[data-testid=main-content]', '$61.35');
+  for (const [button, file] of [['Export CSV', 'report-tags.csv'], ['Export JSON', 'report-tags.json']]) {
+    await run('window.docsSave = args[0]', join(SAVED, file));
+    await click(`text=${button}`);
+    await includes('body', 'Report exported');
+    assert.match(readFileSync(join(SAVED, file), 'utf8'), /Party/);
+  }
 
   console.log('Search');
   await click('[data-testid=nav-accounts]');
@@ -483,6 +458,7 @@ try {
   await shot('search-question', { ring: '[data-testid=ai-search-interpretation]' });
   await ask('where does my money go?', 'Car Loan Co', '$220.00');
   await shot('search-payees');
+  await ask('zzzz', 'No results found');
   await fill('[data-testid=search-input]', '');
   await sleep(500);
 
@@ -590,6 +566,6 @@ try {
   await includes('body', 'Get started');
   assert.ok(statSync(backup).size > 0, 'the backup file is still there');
 } finally {
-  app.kill();
+  kill();
   rmSync(SAVED, { recursive: true, force: true });
 }
