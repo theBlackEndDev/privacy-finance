@@ -97,4 +97,4 @@ says money came in. To count it the right way:
 
 ![The transfer box moving 150 from Everyday Checking to Blue Card](images/debt-transfer.png)
 
-**Next:** [Pay off debt with the snowball](debt-snowball.md)
+**Next:** [Sort your spending](categories.md)
