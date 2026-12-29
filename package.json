@@ -13,7 +13,8 @@
     "test:e2e:only": "wdio run e2e/wdio.conf.ts",
     "test": "vitest run",
     "docs:screenshots": "node scripts/docs-screenshots.mjs",
-    "docs:build": "mdbook build docs"
+    "docs:build": "mdbook build docs",
+    "site:screenshots": "node scripts/site-screenshots.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
