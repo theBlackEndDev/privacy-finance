@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { aiSearchApi } from '../api/ai_search';
 import { AISearchResult, IntentMatch } from '../types';
 
@@ -29,42 +29,45 @@ export function useAISearch() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const search = useCallback(async (query: string) => {
+  // Id of the newest request; a response for any other id is out of date and dropped.
+  const latestRequest = useRef(0);
+
+  const run = useCallback(async (request: () => Promise<AISearchResult>) => {
+    const id = ++latestRequest.current;
     setLoading(true);
     setError(null);
     try {
-      const res = await aiSearchApi.search(query);
-      setResult(res);
+      const res = await request();
+      if (id === latestRequest.current) setResult(res);
     } catch (err) {
-      setResult(null);
-      setError(String(err));
+      if (id === latestRequest.current) {
+        setResult(null);
+        setError(String(err));
+      }
     } finally {
-      setLoading(false);
+      if (id === latestRequest.current) setLoading(false);
     }
   }, []);
 
+  const search = useCallback((query: string) => run(() => aiSearchApi.search(query)), [run]);
+
   // Accept a router proposal: run it on the backend and show the answer.
-  const confirm = useCallback(async (intentMatch: IntentMatch) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await aiSearchApi.confirmAISearch(intentMatch);
-      setResult(res);
-    } catch (err) {
-      setResult(null);
-      setError(String(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const confirm = useCallback(
+    (intentMatch: IntentMatch) => run(() => aiSearchApi.confirmAISearch(intentMatch)),
+    [run],
+  );
 
   // Reject a router proposal: show the decline text and example suggestions.
   const decline = useCallback(() => {
+    latestRequest.current++;
+    setLoading(false);
     setError(null);
     setResult({ ...DECLINE_RESULT, suggestions: [...DECLINE_RESULT.suggestions] });
   }, []);
 
   const clear = useCallback(() => {
+    latestRequest.current++;
+    setLoading(false);
     setResult(null);
     setError(null);
   }, []);
