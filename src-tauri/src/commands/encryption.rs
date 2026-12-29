@@ -1,5 +1,5 @@
 use crate::db::migrations::run_migrations;
-use crate::db::DbState;
+use crate::db::{remove_leftovers, DbState};
 use crate::error::{AppError, AppResult};
 use crate::models::encryption::EncryptionStatus;
 use rusqlite::Connection;
@@ -17,7 +17,7 @@ fn db_path(app: &AppHandle) -> AppResult<PathBuf> {
 }
 
 /// Tests whether a SQLite file is encrypted by checking its 16-byte header.
-fn is_db_encrypted(path: &Path) -> AppResult<bool> {
+pub(crate) fn is_db_encrypted(path: &Path) -> AppResult<bool> {
     use std::io::Read;
     let Ok(mut f) = std::fs::File::open(path) else { return Ok(false) };
     let mut buf = [0u8; 16];
@@ -28,7 +28,7 @@ fn is_db_encrypted(path: &Path) -> AppResult<bool> {
 }
 
 /// Escapes a string for use in SQLCipher PRAGMA values.
-fn escape_pragma(s: &str) -> String {
+pub(crate) fn escape_pragma(s: &str) -> String {
     s.replace('\'', "''")
 }
 
@@ -95,6 +95,7 @@ pub(crate) fn enable_encryption_inner(state: &DbState, path: &Path, password: &s
     let tmp_path = path.with_extension("db.enc");
     let mut escaped_pw = escape_pragma(password);
 
+    remove_leftovers(path);
     close_file_connections(state)?;
 
     let export = || -> AppResult<()> {
@@ -166,43 +167,73 @@ pub fn unlock_database(app: AppHandle, mut password: String) -> AppResult<()> {
     result
 }
 
-#[tauri::command]
-pub fn change_password(app: AppHandle, mut current_password: String, mut new_password: String) -> AppResult<()> {
-    if new_password.is_empty() {
-        current_password.zeroize();
-        new_password.zeroize();
+/// True if `escaped_key` decrypts the database at `path`.
+fn key_opens(path: &Path, escaped_key: &str) -> AppResult<bool> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch(&format!("PRAGMA key = '{}';", escaped_key))?;
+    Ok(conn.execute_batch("SELECT count(*) FROM sqlite_master;").is_ok())
+}
+
+/// Re-encrypts the DB at `path` under a new password. On failure the managed
+/// connections are reopened with the old one.
+pub(crate) fn change_password_inner(state: &DbState, path: &Path, current: &str, new: &str) -> AppResult<()> {
+    if new.is_empty() {
         return Err(AppError::Validation("New password cannot be empty".into()));
     }
-
-    let path = db_path(&app)?;
-
-    if !is_db_encrypted(&path)? {
-        current_password.zeroize();
-        new_password.zeroize();
+    if !is_db_encrypted(path)? {
         return Err(AppError::Validation("Database is not encrypted".into()));
     }
 
-    let mut escaped_current = escape_pragma(&current_password);
-    let mut escaped_new = escape_pragma(&new_password);
+    let mut escaped_current = escape_pragma(current);
+    let mut escaped_new = escape_pragma(new);
+
+    // Verify the password before closing the live connections
+    if !key_opens(path, &escaped_current)? {
+        escaped_current.zeroize();
+        escaped_new.zeroize();
+        return Err(AppError::Validation("Current password is incorrect".into()));
+    }
+
+    remove_leftovers(path);
+    close_file_connections(state)?;
+
+    let rekey = || -> AppResult<()> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(&format!("PRAGMA key = '{}';", escaped_current))?;
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        // Out of WAL mode the rekey is one journaled transaction, and leaving
+        // WAL mode fails if anything else still has the database open.
+        let mode: String = conn.query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))?;
+        if mode != "delete" {
+            return Err(AppError::Validation("Database is in use, password not changed".into()));
+        }
+        conn.execute_batch(&format!("PRAGMA rekey = '{}';", escaped_new))?;
+        drop(conn);
+
+        // rekey can fail without an error, so prove the new password works
+        if !key_opens(path, &escaped_new)? {
+            return Err(AppError::Validation("Could not change the password".into()));
+        }
+        Ok(())
+    };
+
+    let result = rekey().and_then(|()| replace_connections(state, path, Some(&escaped_new)));
+    if result.is_err() {
+        // Best effort: reopen with the old password so the app keeps working.
+        let _ = replace_connections(state, path, Some(&escaped_current));
+    }
+    escaped_current.zeroize();
+    escaped_new.zeroize();
+    result
+}
+
+#[tauri::command]
+pub fn change_password(app: AppHandle, mut current_password: String, mut new_password: String) -> AppResult<()> {
+    let path = db_path(&app)?;
+    let state: State<DbState> = app.state();
+    let result = change_password_inner(&state, &path, &current_password, &new_password);
     current_password.zeroize();
     new_password.zeroize();
-
-    // Open with current password, verify, and rekey
-    let conn = Connection::open(&path)?;
-    conn.execute_batch(&format!("PRAGMA key = '{}';", escaped_current))?;
-    escaped_current.zeroize();
-    conn.execute_batch("SELECT count(*) FROM sqlite_master;")
-        .map_err(|_| {
-            escaped_new.zeroize();
-            AppError::Validation("Current password is incorrect".into())
-        })?;
-    conn.execute_batch(&format!("PRAGMA rekey = '{}';", escaped_new))?;
-    drop(conn);
-
-    let state: State<DbState> = app.state();
-    let result = replace_connections(&state, &path, Some(&escaped_new));
-    escaped_new.zeroize();
-
     result
 }
 
@@ -224,6 +255,7 @@ pub(crate) fn disable_encryption_inner(state: &DbState, path: &Path, password: &
     }
     drop(test_conn);
 
+    remove_leftovers(path);
     close_file_connections(state)?;
 
     let export = || -> AppResult<()> {
@@ -463,5 +495,86 @@ mod tests {
         let n: i64 = state.write_conn.lock().unwrap()
             .query_row("SELECT count(*) FROM t", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 50);
+    }
+
+    /// File-backed state like the running app, encrypted with `password`, holding one row.
+    fn encrypted_state(dir: &TempDir, password: &str) -> (DbState, PathBuf) {
+        let path = dir.path().join("privacyfinance.db");
+        let state = crate::db::open_db(&path).unwrap();
+        add_account(&state, "First");
+        enable_encryption_inner(&state, &path, password).unwrap();
+        (state, path)
+    }
+
+    fn add_account(state: &DbState, name: &str) {
+        state.write_conn.lock().unwrap().execute(
+            "INSERT INTO accounts (id, name, type, created_at, updated_at) VALUES (?1, ?1, 'cash', '', '')",
+            [name],
+        ).unwrap();
+    }
+
+    fn accounts_seen(state: &DbState) -> i64 {
+        state.read_conn.lock().unwrap()
+            .query_row("SELECT count(*) FROM accounts", [], |r| r.get(0)).unwrap()
+    }
+
+    fn opens(path: &Path, password: &str) -> bool {
+        key_opens(path, &escape_pragma(password)).unwrap()
+    }
+
+    #[test]
+    fn change_password_with_open_connections() {
+        let dir = TempDir::new().unwrap();
+        let (state, path) = encrypted_state(&dir, "old pw");
+        add_account(&state, "Second"); // sits in the WAL
+        assert_eq!(accounts_seen(&state), 2);
+
+        change_password_inner(&state, &path, "old pw", "it's new").unwrap();
+
+        assert!(!opens(&path, "old pw"));
+        assert!(opens(&path, "it's new"));
+        add_account(&state, "Third");
+        assert_eq!(accounts_seen(&state), 3);
+    }
+
+    #[test]
+    fn failed_password_change_keeps_the_old_password_and_the_app_working() {
+        let dir = TempDir::new().unwrap();
+        let (state, path) = encrypted_state(&dir, "old");
+
+        let wrong = change_password_inner(&state, &path, "nope", "new");
+        assert!(wrong.unwrap_err().to_string().contains("Current password is incorrect"));
+
+        // Something else holding the database open makes the change itself fail.
+        let other = open_keyed_conn(&path, Some("old")).unwrap();
+        other.execute_batch("BEGIN; SELECT count(*) FROM accounts;").unwrap();
+        assert!(change_password_inner(&state, &path, "old", "new").is_err());
+        drop(other);
+
+        assert!(opens(&path, "old"));
+        assert!(!opens(&path, "new"));
+        add_account(&state, "Second");
+        assert_eq!(accounts_seen(&state), 2);
+    }
+
+    #[test]
+    fn stale_copies_do_not_block_encryption_changes() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("privacyfinance.db");
+        let state = crate::db::open_db(&path).unwrap();
+        add_account(&state, "First");
+
+        let enc = dir.path().join("privacyfinance.db.enc");
+        std::fs::write(&enc, [7u8; 4096]).unwrap();
+        enable_encryption_inner(&state, &path, "pw").unwrap();
+        assert!(!enc.exists());
+
+        let plain = dir.path().join("privacyfinance.db.plain");
+        let stale = Connection::open(&plain).unwrap();
+        stale.execute_batch("CREATE TABLE accounts (x);").unwrap();
+        drop(stale);
+        disable_encryption_inner(&state, &path, "pw").unwrap();
+        assert!(!plain.exists());
+        assert_eq!(accounts_seen(&state), 1);
     }
 }
