@@ -428,8 +428,8 @@ These cover hooks, formatting utilities, AI Search results and the debt payoff c
 End-to-end tests drive the real desktop app through [WebdriverIO](https://webdriver.io/) and
 [tauri-webdriver](https://github.com/Choochmeque/tauri-webdriver). The specs are in `e2e/specs/`.
 
-> **Warning:** this suite deletes the app's real database on your computer. If you use PrivacyFinance for your
-> own finances, make a backup first or run the suite on another computer.
+> **Note:** the suite uses its own copy of the app, with the identifier `com.privacyfinance.app.e2e` and its own
+> data directory. It deletes that database before each run and never opens your real one.
 
 Prerequisites: run `npm install`, then install the WebDriver CLI once with
 `cargo install tauri-webdriver --locked`.
@@ -440,7 +440,11 @@ npm run test:e2e:only   # run the specs against an already-built app
 ```
 
 The build step embeds a WebDriver server in the app on port 4445. `tauri-webdriver` listens on 4444 and
-forwards commands to it. Each spec starts from a reset database.
+forwards commands to it. The database is reset when a run starts.
+
+The e2e app is built into `src-tauri/target/e2e/`, apart from your other builds. Build it only with
+`npm run test:e2e:build`, which passes `src-tauri/tauri.e2e.conf.json`. The `e2e` feature does not compile in
+release builds.
 
 <details>
 <summary><strong>Troubleshooting</strong></summary>
@@ -449,7 +453,7 @@ forwards commands to it. Each spec starts from a reset database.
 - **`tauri-webdriver: command not found`.** Run `cargo install tauri-webdriver --locked`.
 - **The app does not launch.** Build it first with `npm run test:e2e:build`. The `e2e` feature is required.
 - **Tests time out.** The default timeout is 60 seconds per test. Check that the binary exists under
-  `src-tauri/target/`.
+  `src-tauri/target/e2e/debug/`.
 
 </details>
 

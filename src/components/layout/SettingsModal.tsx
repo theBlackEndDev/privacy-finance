@@ -25,6 +25,8 @@ export function SettingsModal({ onClose }: Props) {
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupInfo, setBackupInfo] = useState<BackupInfo | null>(null);
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
+  const [lockedBackup, setLockedBackup] = useState<string | null>(null); // encrypted, awaiting its password
+  const [backupPassword, setBackupPassword] = useState('');
   const [showAbout, setShowAbout] = useState(false);
   const [deleteStep, setDeleteStep] = useState(0); // 0=hidden, 1=first confirm, 2=final confirm
   const [deleting, setDeleting] = useState(false);
@@ -48,6 +50,27 @@ export function SettingsModal({ onClose }: Props) {
       toast(String(e), 'error');
     } finally {
       setSaving(false);
+    }
+  }
+
+  function closeRestore() {
+    setConfirmRestore(null);
+    setBackupInfo(null);
+    setLockedBackup(null);
+    setBackupPassword('');
+  }
+
+  async function inspectBackup(path: string, password?: string) {
+    setBackupBusy(true);
+    try {
+      setBackupInfo(await backupApi.getBackupInfo(path, password));
+      setConfirmRestore(path);
+      setLockedBackup(null);
+    } catch (e) {
+      if (String(e).includes('This backup is encrypted')) setLockedBackup(path);
+      else toast(String(e), 'error');
+    } finally {
+      setBackupBusy(false);
     }
   }
 
@@ -158,21 +181,48 @@ export function SettingsModal({ onClose }: Props) {
                   directory: false,
                 });
                 if (!path) return;
-                setBackupBusy(true);
-                try {
-                  const info = await backupApi.getBackupInfo(path);
-                  setBackupInfo(info);
-                  setConfirmRestore(path);
-                } catch (e) {
-                  toast(String(e), 'error');
-                } finally {
-                  setBackupBusy(false);
-                }
+                closeRestore();
+                await inspectBackup(path);
               }}
             >
               Restore from Backup
             </Button>
           </div>
+
+          {/* Password of an encrypted backup */}
+          {lockedBackup && (
+            <form
+              onSubmit={e => { e.preventDefault(); inspectBackup(lockedBackup, backupPassword); }}
+              style={{
+                marginTop: 8,
+                padding: 12,
+                border: '1px solid var(--border-color)',
+                borderRadius: 6,
+                background: 'var(--bg-hover)',
+                fontSize: 12,
+              }}
+            >
+              <label htmlFor="backup-password" style={{ display: 'block', marginBottom: 6, color: 'var(--text-primary)' }}>
+                This backup is encrypted. Enter the password it was made with.
+              </label>
+              <input
+                id="backup-password"
+                type="password"
+                value={backupPassword}
+                onChange={e => setBackupPassword(e.target.value)}
+                style={selectStyle}
+                autoFocus
+              />
+              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                <Button type="button" variant="ghost" size="sm" onClick={closeRestore}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" size="sm" disabled={backupBusy || !backupPassword}>
+                  Continue
+                </Button>
+              </div>
+            </form>
+          )}
 
           {/* Restore confirmation */}
           {confirmRestore && backupInfo && (
@@ -195,21 +245,24 @@ export function SettingsModal({ onClose }: Props) {
                 )}
                 Size: {(backupInfo.fileSizeBytes / 1024).toFixed(1)} KB
               </div>
+              <div style={{ color: 'var(--color-danger, #ef4444)', marginTop: 6, lineHeight: 1.5 }}>
+                Your current data will be replaced with this backup. Changes made since the backup will be lost.
+                Your encryption setting and password stay the same.
+              </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                <Button variant="ghost" size="sm" onClick={() => { setConfirmRestore(null); setBackupInfo(null); }}>
+                <Button variant="ghost" size="sm" onClick={closeRestore}>
                   Cancel
                 </Button>
                 <Button
-                  variant="primary"
+                  variant="danger"
                   size="sm"
                   disabled={backupBusy}
                   onClick={async () => {
                     setBackupBusy(true);
                     try {
-                      await backupApi.restoreBackup(confirmRestore);
+                      await backupApi.restoreBackup(confirmRestore, backupPassword || undefined);
                       toast('Backup restored — please restart the app');
-                      setConfirmRestore(null);
-                      setBackupInfo(null);
+                      closeRestore();
                       window.location.reload();
                     } catch (e) {
                       toast(String(e), 'error');

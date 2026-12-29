@@ -29,6 +29,7 @@ export function EncryptionSettings() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [showChangeForm, setShowChangeForm] = useState(false);
   const toast = useToast();
@@ -74,14 +75,23 @@ export function EncryptionSettings() {
     }
   }
 
+  function closeChangeForm() {
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setShowChangeForm(false);
+  }
+
   async function handleChangePassword() {
     if (!currentPassword || !newPassword) return;
+    if (newPassword !== confirmNewPassword) {
+      toast('Passwords do not match', 'error');
+      return;
+    }
     setBusy(true);
     try {
       await encryptionApi.changePassword(currentPassword, newPassword);
-      setCurrentPassword('');
-      setNewPassword('');
-      setShowChangeForm(false);
+      closeChangeForm();
       toast('Password changed');
     } catch (err) {
       toast(String(err), 'error');
@@ -198,11 +208,22 @@ export function EncryptionSettings() {
                     placeholder="New password"
                   />
                 </div>
+                <div>
+                  <label htmlFor="enc-new-confirm" style={LABEL_STYLE}>Confirm new password</label>
+                  <input
+                    id="enc-new-confirm"
+                    type="password"
+                    value={confirmNewPassword}
+                    onChange={e => setConfirmNewPassword(e.target.value)}
+                    style={INPUT_STYLE}
+                    placeholder="Confirm new password"
+                  />
+                </div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <Button variant="ghost" size="sm" onClick={() => { setShowChangeForm(false); setCurrentPassword(''); setNewPassword(''); }}>
+                  <Button variant="ghost" size="sm" onClick={closeChangeForm}>
                     Cancel
                   </Button>
-                  <Button variant="primary" size="sm" disabled={busy || !currentPassword || !newPassword} onClick={handleChangePassword}>
+                  <Button variant="primary" size="sm" disabled={busy || !currentPassword || !newPassword || newPassword !== confirmNewPassword} onClick={handleChangePassword}>
                     {busy ? 'Changing...' : 'Change Password'}
                   </Button>
                 </div>
