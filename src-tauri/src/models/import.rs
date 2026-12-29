@@ -16,7 +16,7 @@ pub struct ColumnMapping {
 pub struct ImportProfile {
     pub id: String,
     pub name: String,
-    /// JSON-encoded Vec<ColumnMapping>
+    /// JSON: { mappings, dateFormat, amountFormat }, or only the mappings array in old profiles
     pub mapping: String,
     pub created_at: String,
 }

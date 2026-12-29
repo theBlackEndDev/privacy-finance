@@ -6,7 +6,7 @@ import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useToast } from '../ui/Toast';
-import { parseCurrency } from '../../utils/formatCurrency';
+import { parseCurrency, INVALID_AMOUNT } from '../../utils/formatCurrency';
 import { todayISO } from '../../utils/formatDate';
 import { SplitEditor } from '../splits/SplitEditor';
 import { TagPicker } from '../tags/TagPicker';
@@ -43,6 +43,7 @@ export function TransactionEditModal({ transaction: t, categories, onSaved, onCl
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const cents = parseCurrency(amount);
+    if (cents === null) { setError(INVALID_AMOUNT); return; }
     if (cents <= 0) { setError('Amount must be greater than 0'); return; }
     // Outgoing transfer legs are stored negative; keep the sign the user cannot see.
     const signedCents = kind === 'transfer' && t.kind === 'transfer' && t.amount < 0 ? -cents : cents;
@@ -132,7 +133,7 @@ export function TransactionEditModal({ transaction: t, categories, onSaved, onCl
             ) : (
               <SplitEditor
                 transactionId={t.id}
-                parentAmount={parseCurrency(amount)}
+                parentAmount={Math.abs(t.amount)}
                 categories={categories}
                 onSaved={onSaved}
               />

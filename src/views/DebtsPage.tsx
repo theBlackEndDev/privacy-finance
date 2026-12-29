@@ -11,7 +11,7 @@ import { Spinner } from '../components/ui/Spinner';
 import { useToast } from '../components/ui/Toast';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import { addMonths, buildPlan, peakPayment, PlanResult } from '../utils/debtPlan';
-import { formatCurrency, parseCurrency } from '../utils/formatCurrency';
+import { formatCurrency, parseCurrency, INVALID_AMOUNT } from '../utils/formatCurrency';
 import { formatDate, todayISO } from '../utils/formatDate';
 import styles from './DebtsPage.module.css';
 
@@ -81,7 +81,9 @@ export function DebtsPage() {
       .finally(() => setLoading(false));
   }, [load, toast]);
 
-  const extra = Math.max(0, parseCurrency(extraText));
+  const parsedExtra = extraText.trim() === '' ? 0 : parseCurrency(extraText);
+  const extraIsValid = parsedExtra !== null && parsedExtra >= 0;
+  const extra = extraIsValid ? parsedExtra : 0;
   const plans = useMemo(() => ({
     snowball: buildPlan(debts, extra, 'snowball', thisMonth),
     avalanche: buildPlan(debts, extra, 'avalanche', thisMonth),
@@ -94,6 +96,7 @@ export function DebtsPage() {
       try {
         await debtsApi.delete(debt.id);
         await load();
+        toast('Debt removed');
       } catch (err) {
         toast(`Failed to remove debt: ${err}`, 'error');
       }
@@ -107,6 +110,7 @@ export function DebtsPage() {
   async function handleSave(input: DebtInput) {
     await debtsApi.save(form?.debt?.id ?? null, input);
     await load();
+    toast(form?.debt ? 'Debt updated' : 'Debt added');
   }
 
   if (loading) return <Spinner />;
@@ -188,7 +192,8 @@ export function DebtsPage() {
                 value={extraText}
                 placeholder="0.00"
                 onChange={(e) => setExtraText(e.target.value)}
-                onBlur={() => saveSetting('debt_extra', String(extra))}
+                error={extraIsValid ? undefined : INVALID_AMOUNT}
+                onBlur={() => { if (extraIsValid) saveSetting('debt_extra', String(extra)); }}
               />
             </div>
           </section>
@@ -327,7 +332,7 @@ export function DebtsPage() {
       {removal.pending && (
         <ConfirmDialog
           title="Remove debt"
-          message={`Remove ${removal.pending.name} from your plan? Its ${formatCurrency(removal.pending.basePayment)} payment leaves your monthly total. Your accounts and transactions aren't changed.`}
+          message={`Remove ${removal.pending.name} from your plan? Its ${formatCurrency(Math.max(removal.pending.minPayment, removal.pending.basePayment))} payment leaves your monthly total. Your accounts and transactions aren't changed.`}
           confirmLabel="Remove"
           onConfirm={removal.confirm}
           onCancel={removal.cancel}

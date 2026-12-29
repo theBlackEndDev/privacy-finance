@@ -1,7 +1,7 @@
 import { useState, FormEvent } from 'react';
 import { Account, CreateTransferInput } from '../../types';
 import { transactionsApi } from '../../api/transactions';
-import { parseCurrency } from '../../utils/formatCurrency';
+import { parseCurrency, INVALID_AMOUNT } from '../../utils/formatCurrency';
 import { todayISO } from '../../utils/formatDate';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -29,6 +29,7 @@ export function TransferForm({ accounts, onSaved, onClose }: TransferFormProps) 
     if (fromId === toId) { setError('From and To accounts must be different'); return; }
     if (!amount) { setError('Amount is required'); return; }
     const cents = parseCurrency(amount);
+    if (cents === null) { setError(INVALID_AMOUNT); return; }
     if (cents <= 0) { setError('Amount must be greater than 0'); return; }
     setSaving(true);
     try {

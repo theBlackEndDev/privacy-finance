@@ -46,7 +46,9 @@ export function BudgetDetailPanel({ row, year, month, onClose, onUpdateTarget }:
       return;
     }
     const cents = parseCurrency(trimmed);
-    if (cents !== row.targetAmount) {
+    if (cents === null || cents < 0) {
+      setTargetValue(row.targetAmount != null ? (row.targetAmount / 100).toFixed(2) : '');
+    } else if (cents !== row.targetAmount) {
       onUpdateTarget(row.itemId, cents);
     }
   }, [targetValue, row.targetAmount, row.itemId, onUpdateTarget]);

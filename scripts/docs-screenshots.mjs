@@ -205,7 +205,6 @@ try {
   await run(`const d = [...document.querySelectorAll('[data-testid=modal] input[type=date]')][0]; d.id = 'docs-start-date';`);
   await fill('#docs-start-date', '2027-02-08');
   await click('#isDebt');
-  await shot('debt-recurring-checkbox', { ring: 'text=This pays a debt', crop: DIALOG });
   await click('[data-testid=recurring-submit-btn]');
 
   await click('[data-testid=nav-debts]');

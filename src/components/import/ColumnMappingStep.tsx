@@ -60,10 +60,13 @@ export function ColumnMappingStep({ headers, profiles, onBack, onNext, onProfile
 
   function loadProfile(profile: ImportProfile) {
     try {
-      const mappings: ColumnMapping[] = JSON.parse(profile.mapping);
+      const saved = JSON.parse(profile.mapping);
+      const mappings: ColumnMapping[] = Array.isArray(saved) ? saved : saved.mappings;
       const newMap: Record<string, string> = {};
       mappings.forEach(m => { newMap[m.csvColumn] = m.field; });
       setFieldMap(newMap);
+      if (saved.dateFormat) setDateFormat(saved.dateFormat);
+      if (saved.amountFormat) setAmountFormat(saved.amountFormat);
     } catch { /* ignore malformed */ }
   }
 
@@ -72,7 +75,7 @@ export function ColumnMappingStep({ headers, profiles, onBack, onNext, onProfile
     setSaving(true);
     try {
       const mappings = buildMappings();
-      await importApi.saveImportProfile(profileName.trim(), mappings);
+      await importApi.saveImportProfile(profileName.trim(), mappings, dateFormat, amountFormat);
       const updated = await importApi.getImportProfiles();
       onProfilesChange(updated);
       setProfileName('');
@@ -174,7 +177,6 @@ export function ColumnMappingStep({ headers, profiles, onBack, onNext, onProfile
             <select style={selectStyle} value={amountFormat} onChange={e => setAmountFormat(e.target.value)}>
               <option value="single">Single column (negative = expense)</option>
               <option value="single_flipped">Single column (positive = expense)</option>
-              <option value="debit_credit">Debit / Credit columns</option>
             </select>
           </div>
         )}

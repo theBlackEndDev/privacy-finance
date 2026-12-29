@@ -13,6 +13,6 @@ export const importApi = {
     invoke<void>('rollback_import', { batchId }),
   getImportProfiles: () =>
     invoke<ImportProfile[]>('get_import_profiles', {}, []),
-  saveImportProfile: (name: string, mappings: ColumnMapping[]) =>
-    invoke<ImportProfile>('save_import_profile', { name, mappings }),
+  saveImportProfile: (name: string, mappings: ColumnMapping[], dateFormat: string, amountFormat: string) =>
+    invoke<ImportProfile>('save_import_profile', { name, mappings, dateFormat, amountFormat }),
 };

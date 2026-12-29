@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ReconciliationSummary } from '../../types';
 import { reconciliationApi } from '../../api/reconciliation';
-import { formatCurrency, parseCurrency } from '../../utils/formatCurrency';
+import { formatCurrency, parseCurrency, INVALID_AMOUNT } from '../../utils/formatCurrency';
 import { todayISO } from '../../utils/formatDate';
 import { ReconciliationRow } from './ReconciliationRow';
 import { Button } from '../ui/Button';
@@ -30,6 +30,10 @@ export function ReconciliationWizard({ accountId, accountName, onClose }: Props)
     }
     if (statementBalance.trim() === '') {
       setError('Please enter a statement balance.');
+      return;
+    }
+    if (balanceCents === null) {
+      setError(INVALID_AMOUNT);
       return;
     }
 

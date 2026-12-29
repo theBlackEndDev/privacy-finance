@@ -1,5 +1,5 @@
 use chrono::{Months, NaiveDate};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use tauri::State;
 use uuid::Uuid;
 
@@ -82,10 +82,11 @@ fn get_debts_inner(conn: &Connection, month: &str) -> AppResult<Vec<Debt>> {
     for debt in &mut debts {
         if let Some(account_id) = &debt.account_id {
             debt.balance = account_owed(conn, account_id)?;
+            // Only transfers count: other money coming in may be a refund.
             debt.paid_this_month = conn.query_row(
                 "SELECT COALESCE(SUM(amount), 0) FROM transactions
                  WHERE account_id = ?1 AND date LIKE ?2
-                   AND (kind = 'income' OR (kind = 'transfer' AND amount > 0))",
+                   AND kind = 'transfer' AND amount > 0",
                 params![account_id, in_month],
                 |r| r.get(0),
             )?;
@@ -139,6 +140,18 @@ fn save_debt_inner(conn: &Connection, id: Option<String>, input: DebtInput) -> A
     let is_new = id.is_none();
     let id = id.unwrap_or_else(|| Uuid::new_v4().to_string());
     let payee = input.payee.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
+    if let (Some(payee), None) = (&payee, &input.account_id) {
+        let taken: Option<String> = conn.query_row(
+            "SELECT name FROM debts WHERE LOWER(payee) = LOWER(?1) AND id != ?2 LIMIT 1",
+            params![payee, id],
+            |r| r.get(0),
+        ).optional()?;
+        if let Some(name) = taken {
+            return Err(AppError::Validation(format!(
+                "{name} already uses that payee, so one payment would count for both. Leave the payee empty for this debt."
+            )));
+        }
+    }
     // Keep a copy of a linked account's balance in case the account is deleted later.
     let balance = match &input.account_id {
         Some(account_id) => account_owed(conn, account_id)?.max(0),
@@ -216,7 +229,8 @@ fn get_debt_suggestions_inner(conn: &Connection, month: &str) -> AppResult<Vec<D
            AND a.id NOT IN (SELECT account_id FROM debts WHERE account_id IS NOT NULL)
            AND (a.type IN ('credit_card', 'other')
                 OR a.id IN (SELECT transfer_to_account_id FROM recurring_transactions
-                            WHERE is_debt = 1 AND transfer_to_account_id IS NOT NULL))
+                            WHERE is_debt = 1 AND is_active = 1 AND kind = 'transfer'
+                              AND transfer_to_account_id IS NOT NULL))
          ORDER BY a.sort_order, a.name",
     )?;
     let accounts = stmt
@@ -336,9 +350,10 @@ mod tests {
         tx(&conn, "a", "visa", "2027-01-03", 5_000, "expense", "Shop");
         tx(&conn, "b", "visa", "2027-01-05", 20_000, "transfer", "Transfer from account");
         tx(&conn, "c", "visa", "2026-12-05", 1_000, "income", "Payment");
+        tx(&conn, "d", "visa", "2027-01-06", 700, "income", "Shop refund");
 
         let debt = &get_debts_inner(&conn, "2027-01").unwrap()[0];
-        assert_eq!(debt.balance, 100_000 + 5_000 - 20_000 - 1_000);
+        assert_eq!(debt.balance, 100_000 + 5_000 - 20_000 - 1_000 - 700);
         assert_eq!((debt.paid_this_month, debt.paid_in_balance), (20_000, 20_000));
 
         // The same account can't be added twice.
@@ -408,6 +423,16 @@ mod tests {
         assert_eq!(get_debts_inner(&conn, "2027-01").unwrap().len(), 1);
         let tags: i64 = conn.query_row("SELECT COUNT(*) FROM tags", [], |r| r.get(0)).unwrap();
         assert_eq!(tags, 0);
+    }
+
+    #[test]
+    fn two_debts_cannot_share_a_payee() {
+        let conn = setup();
+        let loan = |name: &str| DebtInput { payee: Some("Nelnet".into()), ..input(name, "student_loan") };
+        let first = save_debt_inner(&conn, None, loan("Loan A")).unwrap();
+        assert!(save_debt_inner(&conn, None, DebtInput { payee: Some(" nelnet ".into()), ..loan("Loan B") }).is_err());
+        save_debt_inner(&conn, Some(first), loan("Loan A renamed")).unwrap();
+        save_debt_inner(&conn, None, DebtInput { payee: None, ..loan("Loan B") }).unwrap();
     }
 
     #[test]

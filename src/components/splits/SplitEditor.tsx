@@ -59,8 +59,8 @@ export function SplitEditor({ transactionId, parentAmount, categories, onSaved }
     setRows((prev) => prev.filter((_, i) => i !== index));
   }
 
-  const splitSum = rows.reduce((sum, r) => sum + parseCurrency(r.amount), 0);
-  const isValid = splitSum === parentAmount && rows.every((r) => r.categoryId !== '');
+  const splitSum = rows.reduce((sum, r) => sum + (parseCurrency(r.amount) ?? 0), 0);
+  const isValid = splitSum === parentAmount && rows.every((r) => r.categoryId !== '' && parseCurrency(r.amount) !== null);
 
   async function handleSave() {
     if (!isValid) return;
@@ -69,7 +69,7 @@ export function SplitEditor({ transactionId, parentAmount, categories, onSaved }
     try {
       const inputs: CreateSplitInput[] = rows.map((r) => ({
         categoryId: r.categoryId,
-        amount: parseCurrency(r.amount),
+        amount: parseCurrency(r.amount) ?? 0,
         description: r.description,
       }));
       if (existing) {

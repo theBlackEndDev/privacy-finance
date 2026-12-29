@@ -1,7 +1,7 @@
 import { useState, FormEvent } from 'react';
 import { Debt, DebtInput, DebtKind, DebtSuggestion } from '../../types';
 import { useAccounts } from '../../context/AccountContext';
-import { parseCurrency } from '../../utils/formatCurrency';
+import { parseCurrency, INVALID_AMOUNT } from '../../utils/formatCurrency';
 import { todayISO } from '../../utils/formatDate';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -18,7 +18,6 @@ const KIND_LABELS: Record<DebtKind, string> = {
 };
 
 const toMoney = (cents: number) => (cents / 100).toFixed(2);
-const toCents = (value: string) => Math.max(0, parseCurrency(value));
 const toRate = (milli: number) => String(milli / 1000);
 
 /** "22.99" → 22990. Null when it isn't a rate from 0 to 100. */
@@ -68,7 +67,17 @@ export function DebtForm({ debt, suggestion, usedAccountIds, onSave, onClose }: 
     const promoAprMilli = hasPromo ? parseRate(promoApr) : null;
     if (!name.trim()) return setError('Enter a name.');
     if (aprMilli === null) return setError('Enter an APR from 0 to 100.');
-    if (toCents(minPayment) === 0) return setError('Enter the minimum monthly payment.');
+    const amounts = {
+      balance: accountId ? 0 : parseCurrency(balance),
+      minPayment: parseCurrency(minPayment),
+      basePayment: parseCurrency(debt ? basePayment : minPayment),
+      monthlyCharges: kind !== 'credit_card' || charges.trim() === '' ? 0 : parseCurrency(charges),
+    };
+    const isAmount = (n: number | null): n is number => n !== null && n >= 0;
+    if (!isAmount(amounts.balance)) return setError(`Balance owed: ${INVALID_AMOUNT}`);
+    if (!amounts.minPayment || amounts.minPayment < 0) return setError('Enter the minimum monthly payment.');
+    if (!isAmount(amounts.basePayment)) return setError(`Amount in your monthly total: ${INVALID_AMOUNT}`);
+    if (!isAmount(amounts.monthlyCharges)) return setError(`New charges per month: ${INVALID_AMOUNT}`);
     if (hasPromo && promoAprMilli === null) return setError('Enter a promotional APR from 0 to 100.');
     if (hasPromo && !promoEnd) return setError('Enter the date the promotional APR ends.');
 
@@ -79,12 +88,12 @@ export function DebtForm({ debt, suggestion, usedAccountIds, onSave, onClose }: 
         kind,
         accountId: accountId || null,
         payee: accountId ? null : payee.trim() || null,
-        balance: toCents(balance),
+        balance: amounts.balance,
         balanceDate: balanceDate || todayISO(),
         aprMilli,
-        minPayment: toCents(minPayment),
-        basePayment: debt ? toCents(basePayment) : toCents(minPayment),
-        monthlyCharges: kind === 'credit_card' ? toCents(charges) : 0,
+        minPayment: amounts.minPayment,
+        basePayment: amounts.basePayment,
+        monthlyCharges: amounts.monthlyCharges,
         promoAprMilli,
         promoEndDate: hasPromo ? promoEnd : null,
       });

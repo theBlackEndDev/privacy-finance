@@ -179,6 +179,10 @@ pub fn parse_amount(raw: &str) -> Result<i64, String> {
         .parse()
         .map_err(|_| format!("Cannot parse amount: {}", raw))?;
 
+    // Likely a reference number. Sums of values this large would overflow.
+    if amount > 1e12 {
+        return Err(format!("Amount is too large: {}", raw));
+    }
     let cents = (amount * 100.0).round() as i64;
     if negative {
         Ok(-cents)
@@ -320,6 +324,10 @@ pub(crate) fn import_csv_inner(conn: &rusqlite::Connection, input: ImportInput) 
         if let Some(&idx) = header_index.get(&m.csv_column) {
             field_col.insert(m.field.clone(), idx);
         }
+    }
+
+    if input.amount_format == "debit_credit" && !field_col.contains_key("debit") && !field_col.contains_key("credit") {
+        return Err(AppError::Validation("Choose a Debit or Credit column, or pick a single-column amount format".into()));
     }
 
     let filename = std::path::Path::new(&input.file_path)
@@ -568,16 +576,19 @@ pub fn get_import_profiles(state: State<'_, DbState>) -> AppResult<Vec<ImportPro
     Ok(rows)
 }
 
-/// Save (upsert by name) a column mapping profile.
+/// Save (upsert by name) the column mapping and formats used for one kind of file.
 #[tauri::command]
 pub fn save_import_profile(
     name: String,
     mappings: Vec<ColumnMapping>,
+    date_format: String,
+    amount_format: String,
     state: State<'_, DbState>,
 ) -> AppResult<ImportProfile> {
     let conn = state.write_conn.lock().unwrap();
-    let mapping_json = serde_json::to_string(&mappings)
-        .map_err(|e| AppError::Validation(e.to_string()))?;
+    let mapping_json = serde_json::json!({
+        "mappings": mappings, "dateFormat": date_format, "amountFormat": amount_format,
+    }).to_string();
     let now = now_utc();
     let id = Uuid::new_v4().to_string();
     conn.execute(

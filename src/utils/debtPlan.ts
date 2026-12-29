@@ -10,7 +10,7 @@ export interface PlanResult {
   /** Same, ignoring mortgages. */
   monthsBeforeMortgage: number | null;
   totalInterest: number | null;
-  /** Month index in which each debt first reaches zero. */
+  /** Month index in which each debt reaches zero for good. */
   clearedIn: Record<string, number>;
   /** Payment per debt for each month. Index 0 is the current month. */
   payments: Record<string, number>[];
@@ -51,6 +51,11 @@ export function buildPlan(debts: Debt[], extra: number, strategy: Strategy, star
   const balance: Record<string, number> = {};
   for (const d of debts) balance[d.id] = Math.max(0, d.balance + d.paidInBalance);
 
+  // Once everything is at zero, new charges must still fit in the payments.
+  const staysPaid = rollsOver
+    ? debts.reduce((sum, d) => sum + d.monthlyCharges, 0) <= monthlyTotal
+    : debts.every((d) => d.monthlyCharges <= d.minPayment);
+
   const clearedIn: Record<string, number> = {};
   const payments: Record<string, number>[] = [];
   let totalInterest = 0;
@@ -63,7 +68,8 @@ export function buildPlan(debts: Debt[], extra: number, strategy: Strategy, star
     for (const d of debts) {
       const due = i === 0 ? Math.max(d.minPayment, d.paidThisMonth) : d.minPayment;
       paid[d.id] = Math.min(balance[d.id], due);
-      left -= paid[d.id];
+      // Money already paid this month is spent, even beyond what was owed.
+      left -= i === 0 ? Math.max(paid[d.id], d.paidThisMonth) : paid[d.id];
     }
 
     if (rollsOver) {
@@ -82,10 +88,13 @@ export function buildPlan(debts: Debt[], extra: number, strategy: Strategy, star
     }
 
     payments.push(paid);
-    let done = true;
+    let done = staysPaid;
     for (const d of debts) {
       balance[d.id] -= paid[d.id];
-      if (balance[d.id] > 0) done = false;
+      if (balance[d.id] > 0) {
+        done = false;
+        delete clearedIn[d.id];
+      }
       else if (!(d.id in clearedIn)) clearedIn[d.id] = i;
     }
     if (done) {

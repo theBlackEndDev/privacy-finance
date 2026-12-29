@@ -199,7 +199,7 @@ export interface ImportResult {
 export interface ImportProfile {
   id: string;
   name: string;
-  mapping: string; // JSON string
+  mapping: string; // JSON: { mappings, dateFormat, amountFormat }, or only the mappings array in old profiles
   createdAt: string;
 }
 

@@ -95,8 +95,12 @@ We never pay more than $1,580 a month. But the home loan is paid off in **2042**
 
 **The app can't pay for you.** Pay each one on your bank's or card's website, using the numbers in **Pay this month**.
 
-Then make sure the payment gets into the app. You can [import it](import.md) or add a transfer. The app shows how much
-you've paid so far this month.
+Then put the payment in the app:
+
+- **For a card,** add a transfer. [Here's how](import.md#when-you-pay-a-credit-card).
+- **For a loan,** [import it](import.md) from your bank.
+
+The app shows how much you've paid so far this month.
 
 ![The Blue Card showing 150 dollars paid so far](images/debt-paid.png)
 

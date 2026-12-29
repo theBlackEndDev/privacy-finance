@@ -25,8 +25,10 @@ export function BudgetCategoryRow({ row, onUpdateBudgeted, onToggleRollover, onS
   }, [row.budgeted]);
 
   const handleBlur = useCallback(() => {
-    const cents = parseCurrency(editValue);
-    if (cents !== row.budgeted) {
+    const cents = editValue.trim() === '' ? 0 : parseCurrency(editValue);
+    if (cents === null || cents < 0) {
+      setEditValue((row.budgeted / 100).toFixed(2));
+    } else if (cents !== row.budgeted) {
       onUpdateBudgeted(row.itemId, cents);
     }
   }, [editValue, row.budgeted, row.itemId, onUpdateBudgeted]);

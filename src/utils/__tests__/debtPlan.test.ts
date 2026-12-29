@@ -124,6 +124,27 @@ describe('buildPlan', () => {
     expect(plan.totalInterest).toBeNull();
   });
 
+  it('never calls a card paid off when new charges outgrow the payments', () => {
+    const card = debt('card', 10_000, 10_000, { monthlyCharges: 20_000, aprMilli: 20_000 });
+    const plan = buildPlan([card, debt('house', 500_000, 10_000, { kind: 'mortgage' })], 0, 'snowball', START);
+    expect(plan.months).toBeNull();
+    expect(plan.monthsBeforeMortgage).toBeNull();
+    expect(plan.clearedIn).not.toHaveProperty('card');
+    // The same card is fine when the monthly total covers the charges.
+    expect(buildPlan([card], 10_000, 'snowball', START).months).toBe(0);
+    expect(buildPlan([card], 10_000, 'minimums', START).months).toBeNull();
+  });
+
+  it('does not spend an overpayment twice', () => {
+    const debts = [
+      debt('small', -40_000, 5_000, { paidThisMonth: 50_000, paidInBalance: 50_000 }),
+      debt('big', 500_000, 5_000),
+    ];
+    const plan = buildPlan(debts, 90_000, 'snowball', START);
+    expect(plan.monthlyTotal).toBe(100_000);
+    expect(plan.payments[0].big).toBe(50_000);
+  });
+
   it('minimums only does not roll payments over', () => {
     const plan = buildPlan([debt('a', 10_000, 10_000), debt('b', 50_000, 10_000)], 9_000, 'minimums', START);
     expect(plan.monthlyTotal).toBe(20_000);

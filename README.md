@@ -69,7 +69,7 @@ and opens a short setup wizard.
 - **Dashboard.** Monthly summary cards, a spending pie chart, a trend chart and account balances.
 - **Budgets.** Monthly budgets per category, with rollover and undo/redo.
 - **Reports.** Income and expense trends, category spending, cash flow, net worth, and tag and payee analysis.
-- **CSV import.** A five-step wizard with column mapping, duplicate detection and one-click rollback. Save a
+- **CSV import.** A four-step wizard with column mapping, duplicate detection and one-click rollback. Save a
   mapping as an import profile for each bank.
 - **Rules.** Categorize transactions automatically by payee, description or amount.
 - **Recurring transactions.** Scheduled entries with automatic posting and control over the frequency.
@@ -125,7 +125,9 @@ The model runs inside the app, on your computer's CPU. There is no separate serv
 
 ## Build from source
 
-PrivacyFinance is not yet published as an installer. To run a release build, build it yourself.
+Most people should use an installer from the
+[Releases page](https://github.com/theBlackEndDev/privacy-finance/releases/latest). Build from source if you want to
+change the app or check it yourself.
 
 ### Prerequisites by platform
 
@@ -273,7 +275,7 @@ This writes a platform installer to `src-tauri/target/release/bundle/`:
 | Backend        | Rust                                                    |
 | Database       | SQLite via rusqlite, with SQLCipher (bundled)           |
 | Charts         | Recharts                                                |
-| CSV            | PapaParse (preview) and the Rust `csv` crate (import)   |
+| CSV            | The Rust `csv` crate (preview and import)               |
 | Styling        | CSS Modules and CSS custom properties                   |
 
 <details>
@@ -324,13 +326,14 @@ The database is one SQLite file. The app creates it on first launch.
 <details>
 <summary><strong>Schema and design notes</strong></summary>
 
-Tables: `accounts`, `categories`, `transactions`, `import_batches`, `import_profiles`, `settings`,
+Tables: `accounts`, `categories`, `category_groups`, `transactions`, `import_batches`, `import_profiles`, `settings`,
 `recurring_transactions`, `debts`, `budgets`, `budget_items`, `categorization_rules`, `tags`, `transaction_tags`,
 `transaction_splits`, `reconciliations`, `reconciliation_items`, `exchange_rates`, and the `transactions_fts`
 full-text index.
 
 - Amounts are stored as integer cents. There is no floating-point money.
-- Amounts are stored as positive values. The `kind` field (`income`, `expense` or `transfer`) sets the sign.
+- Amounts are stored as positive values. The `kind` field (`income`, `expense` or `transfer`) sets the sign. Transfers
+  are the exception: the leg leaving an account is stored as a negative amount.
 - Timestamps are UTC RFC 3339 strings.
 - WAL mode is on, and foreign keys are enforced.
 

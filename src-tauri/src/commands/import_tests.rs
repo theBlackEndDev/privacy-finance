@@ -345,6 +345,27 @@ mod tests {
     }
 
     #[test]
+    fn import_rejects_debit_credit_without_those_columns() {
+        use crate::commands::import::import_csv_inner;
+        use crate::models::import::ImportInput;
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn).unwrap();
+        let f = write_temp_csv(b"date,amount\n2027-01-03,-54.20\n");
+        let map = |c: &str| ColumnMapping { csv_column: c.into(), field: c.into() };
+        let result = import_csv_inner(&conn, ImportInput {
+            file_path: f.path().to_str().unwrap().into(),
+            account_id: "any".into(),
+            mappings: vec![map("date"), map("amount")],
+            date_format: "%Y-%m-%d".into(),
+            amount_format: "debit_credit".into(),
+            profile_id: None,
+        });
+        assert!(result.is_err());
+        assert!(parse_amount("12345678901234567890").is_err());
+    }
+
+    #[test]
     fn import_keeps_identical_rows_and_dedupes_reimport() {
         use crate::commands::import::import_csv_inner;
         use crate::db::migrations::{run_migrations, seed_test_data};

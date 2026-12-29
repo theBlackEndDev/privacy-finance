@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, FormEvent } from 'react';
 import { Account, Category, CreateTransactionInput } from '../../types';
 import { transactionsApi } from '../../api/transactions';
-import { parseCurrency } from '../../utils/formatCurrency';
+import { parseCurrency, INVALID_AMOUNT } from '../../utils/formatCurrency';
 import { todayISO } from '../../utils/formatDate';
 import { useToast } from '../ui/Toast';
 import { Button } from '../ui/Button';
@@ -55,6 +55,7 @@ export function TransactionForm({ accounts, categories, defaultAccountId, onSave
     e.preventDefault();
     if (!accountId || !amount) return;
     const cents = parseCurrency(amount);
+    if (cents === null) { setAmountError(INVALID_AMOUNT); return; }
     if (cents <= 0) { setAmountError('Amount must be greater than 0'); return; }
     setAmountError('');
     setSaving(true);
