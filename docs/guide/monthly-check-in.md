@@ -88,7 +88,7 @@ in programs like Excel. **JSON** is for other computer programs.
 **The difference is not $0.00.** **Complete Reconciliation** stays gray until it is. Check these:
 
 - Is something on your statement missing from the app? Add it on the **Transactions** page.
-- Is something in the app twice? Delete one.
+- Is something in the app twice? Delete one. The app won't delete anything you already reconciled, so your old checks stay right.
 - Is the balance you typed right? A card needs a minus sign.
 - Was your [opening balance](accounts.md) right?
 

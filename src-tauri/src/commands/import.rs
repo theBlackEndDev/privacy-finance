@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 use tauri::State;
 use uuid::Uuid;
 
+use crate::commands::reconciliation::IS_RECONCILED;
+use crate::commands::recurring::{claim_recorded_bill, link_imported_bills};
 use crate::db::DbState;
 use crate::error::{AppError, AppResult};
 use crate::helpers::paths::validate_path;
@@ -343,6 +345,7 @@ pub(crate) fn import_csv_inner(conn: &rusqlite::Connection, input: ImportInput) 
     let now = now_utc();
 
     let mut imported = 0usize;
+    let mut matched = 0usize;
     let mut duplicates = 0usize;
     let mut errors: Vec<ImportRowError> = Vec::new();
     let mut imported_ids: Vec<String> = Vec::new();
@@ -490,10 +493,23 @@ pub(crate) fn import_csv_inner(conn: &rusqlite::Connection, input: ImportInput) 
         tx.execute_batch("PRAGMA defer_foreign_keys = ON;")?;
 
         for row in &valid_rows {
+            let known: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM transactions WHERE account_id = ?1 AND import_row_hash = ?2)",
+                [&input.account_id, &row.hash],
+                |r| r.get(0),
+            )?;
+            if known {
+                duplicates += 1;
+                continue;
+            }
+            if claim_recorded_bill(&tx, &input.account_id, &row.date, row.amount, &batch_id, &row.hash, &now)? {
+                matched += 1;
+                continue;
+            }
             // Amounts are stored positive; kind carries the direction.
             let kind = if row.amount >= 0 { "income" } else { "expense" };
-            let result = tx.execute(
-                "INSERT OR IGNORE INTO transactions
+            tx.execute(
+                "INSERT INTO transactions
                  (id, account_id, date, amount, kind, payee, description,
                   is_cleared, import_batch_id, import_row_hash, created_at, updated_at)
                  VALUES (?1,?2,?3,?4,?5,?6,?7,1,?8,?9,?10,?10)",
@@ -502,15 +518,11 @@ pub(crate) fn import_csv_inner(conn: &rusqlite::Connection, input: ImportInput) 
                     row.payee, row.description, batch_id, row.hash, now
                 ],
             )?;
-            if result == 0 {
-                duplicates += 1;
-            } else {
-                imported += 1;
-                imported_ids.push(row.id.clone());
-            }
+            imported += 1;
+            imported_ids.push(row.id.clone());
         }
 
-        if imported > 0 {
+        if imported + matched > 0 {
             tx.execute(
                 "INSERT INTO import_batches (id, filename, file_hash, account_id, profile_id, row_count, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -520,11 +532,21 @@ pub(crate) fn import_csv_inner(conn: &rusqlite::Connection, input: ImportInput) 
                     fhash,
                     input.account_id,
                     input.profile_id,
-                    imported as i64,
+                    (imported + matched) as i64,
                     now
                 ],
             )?;
         }
+
+        // Bills not recorded yet that this file shows as paid.
+        link_imported_bills(&tx, chrono::Local::now().date_naive())?;
+        let on_bills: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM transactions WHERE import_batch_id = ?1 AND recurring_id IS NOT NULL",
+            [&batch_id],
+            |r| r.get(0),
+        )?;
+        imported = imported + matched - on_bills as usize;
+        matched = on_bills as usize;
 
         tx.commit()?;
     }
@@ -537,12 +559,13 @@ pub(crate) fn import_csv_inner(conn: &rusqlite::Connection, input: ImportInput) 
     Ok(ImportResult {
         batch_id,
         imported,
+        matched,
         duplicates,
         errors,
     })
 }
 
-/// Delete all transactions in a batch and the batch record itself.
+/// Delete all transactions in a batch (except recurring bills) and the batch record itself.
 #[tauri::command]
 pub fn rollback_import(batch_id: String, state: State<'_, DbState>) -> AppResult<()> {
     let conn = state.write_conn.lock().unwrap();
@@ -551,18 +574,8 @@ pub fn rollback_import(batch_id: String, state: State<'_, DbState>) -> AppResult
 
 pub(crate) fn rollback_import_inner(conn: &rusqlite::Connection, batch_id: &str) -> AppResult<()> {
     let tx = conn.unchecked_transaction()?;
-    // Imported rows are born cleared, so a reconciliation counts them in its balance
-    // without listing them in reconciliation_items. Check both.
     let reconciled: bool = tx.query_row(
-        "SELECT EXISTS (
-             SELECT 1 FROM transactions t
-             JOIN reconciliations r ON r.status = 'completed'
-             WHERE t.import_batch_id = ?1 AND (
-                 EXISTS (SELECT 1 FROM reconciliation_items ri
-                         WHERE ri.reconciliation_id = r.id AND ri.transaction_id = t.id
-                           AND ri.is_reconciled = 1)
-                 OR (t.is_cleared = 1 AND t.account_id = r.account_id
-                     AND t.date <= r.statement_date AND t.created_at <= r.created_at)))",
+        &format!("SELECT EXISTS (SELECT 1 FROM transactions t WHERE t.import_batch_id = ?1 AND {IS_RECONCILED})"),
         [batch_id],
         |row| row.get(0),
     )?;
@@ -571,6 +584,12 @@ pub(crate) fn rollback_import_inner(conn: &rusqlite::Connection, batch_id: &str)
             "Cannot undo this import: some of its transactions are part of a completed reconciliation. Nothing was deleted.".into(),
         ));
     }
+    // Rows that belong to a recurring bill go back to being the bill, not yet seen by the bank.
+    tx.execute(
+        "UPDATE transactions SET import_batch_id = NULL, import_row_hash = NULL, is_cleared = 0
+         WHERE import_batch_id = ?1 AND recurring_id IS NOT NULL",
+        rusqlite::params![batch_id],
+    )?;
     // An unknown batch id is not an error: an import with only duplicates saves no batch.
     tx.execute(
         "DELETE FROM transactions WHERE import_batch_id = ?1",

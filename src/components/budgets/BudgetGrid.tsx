@@ -50,7 +50,7 @@ function groupItems(items: RowData[]): GroupData[] {
 interface Props {
   items: RowData[];
   summary: BudgetSummary | null;
-  onUpdateBudgeted: (itemId: string, cents: number) => void;
+  onUpdateBudgeted: (itemId: string, cents: number) => void | Promise<boolean>;
   onToggleRollover: (itemId: string, rollover: boolean) => void;
   onSelectCategory?: (row: RowData) => void;
 }
@@ -96,7 +96,7 @@ export function BudgetGrid({ items, summary, onUpdateBudgeted, onToggleRollover,
           <span className={styles.headerCell} role="columnheader">Category</span>
           <span className={styles.headerRight} role="columnheader">
             Budgeted{' '}
-            <Tooltip text="How much you plan to spend in this category this month. Set this based on your priorities." />
+            <Tooltip text="How much you plan to spend in this category this month. Set this based on your priorities. Use + and − to change an amount, or type +50 or -20." />
           </span>
           <span className={styles.headerRight} role="columnheader">Spent</span>
           <span className={styles.headerRight} role="columnheader">

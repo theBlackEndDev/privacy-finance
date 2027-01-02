@@ -132,3 +132,105 @@ describe('budgets', () => {
     expect(line).toHaveTextContent('-$7.00');
   });
 });
+
+describe('adding to and subtracting from a budget', () => {
+  /** Saves like the page does: the new amount comes back in the row. */
+  function Row({ save }: { save: (id: string, cents: number) => void | Promise<boolean> }) {
+    const [budgeted, setBudgeted] = useState(row.budgeted);
+    return (
+      <BudgetCategoryRow
+        row={{ ...row, budgeted }}
+        onUpdateBudgeted={async (id, cents) => {
+          const ok = (await save(id, cents)) !== false;
+          if (ok) setBudgeted(cents);
+          return ok;
+        }}
+        onToggleRollover={none}
+      />
+    );
+  }
+  const field = () => screen.getByLabelText('Budgeted amount for Food');
+  const add = () => screen.getByRole('button', { name: 'Add to Food budget' });
+  const subtract = () => screen.getByRole('button', { name: 'Subtract from Food budget' });
+
+  it('keeps adding with the + button, and Enter returns to it', async () => {
+    const save = vi.fn();
+    render(<Row save={save} />);
+    await userEvent.click(add());
+    await userEvent.keyboard('50');
+    expect(screen.getByRole('status')).toHaveTextContent('= $150.00');
+    await userEvent.keyboard('{Enter}');
+    expect(field()).toHaveValue('150.00');
+    expect(add()).toHaveFocus();
+
+    await userEvent.keyboard('{Enter}25{Enter}');
+    expect(field()).toHaveValue('175.00');
+    expect(save.mock.calls).toEqual([['i1', 15000], ['i1', 17500]]);
+  });
+
+  it('subtracts with the − button and saves on leaving the field', async () => {
+    const save = vi.fn();
+    render(<Row save={save} />);
+    await userEvent.click(subtract());
+    await userEvent.keyboard('30');
+    await userEvent.click(document.body);
+    expect(save).toHaveBeenCalledExactlyOnceWith('i1', 7000);
+  });
+
+  it('builds on an amount that is typed but not saved yet', async () => {
+    const save = vi.fn();
+    render(<Row save={save} />);
+    await userEvent.clear(field());
+    await userEvent.type(field(), '200');
+    await userEvent.click(add());
+    expect(save).not.toHaveBeenCalled();
+    await userEvent.keyboard('50{Enter}');
+    expect(save).toHaveBeenCalledExactlyOnceWith('i1', 25000);
+  });
+
+  it('still replaces the amount when a plain number is typed', async () => {
+    const save = vi.fn();
+    render(<Row save={save} />);
+    await userEvent.clear(field());
+    await userEvent.type(field(), '450{Enter}');
+    expect(save).toHaveBeenCalledExactlyOnceWith('i1', 45000);
+    expect(field()).not.toHaveFocus();
+  });
+
+  it('explains a result below zero and never saves it', async () => {
+    const save = vi.fn();
+    render(<Row save={save} />);
+    await userEvent.click(subtract());
+    await userEvent.keyboard('500{Enter}');
+    expect(field()).toHaveFocus();
+    expect(field()).toBeInvalid();
+    expect(screen.getByRole('status')).toHaveTextContent("Can't go below $0.00");
+    await userEvent.click(document.body);
+    expect(field()).toHaveValue('100.00');
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('cancels with Escape', async () => {
+    const save = vi.fn();
+    render(<Row save={save} />);
+    await userEvent.click(add());
+    await userEvent.keyboard('50{Escape}');
+    expect(field()).toHaveValue('100.00');
+    expect(add()).toHaveFocus();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('goes back to the saved amount when saving fails', async () => {
+    render(<Row save={() => Promise.resolve(false)} />);
+    await userEvent.click(add());
+    await userEvent.keyboard('50{Enter}');
+    await vi.waitFor(() => expect(field()).toHaveValue('100.00'));
+  });
+
+  it('does not open the details panel', async () => {
+    const select = vi.fn();
+    render(<BudgetCategoryRow row={row} onUpdateBudgeted={none} onToggleRollover={none} onSelect={select} />);
+    await userEvent.click(add());
+    expect(select).not.toHaveBeenCalled();
+  });
+});

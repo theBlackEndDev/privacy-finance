@@ -205,6 +205,8 @@ export interface ImportRowError {
 export interface ImportResult {
   batchId: string;
   imported: number;
+  /** Rows that are a recurring bill's payment, so they weren't added twice. */
+  matched: number;
   duplicates: number;
   errors: ImportRowError[];
 }

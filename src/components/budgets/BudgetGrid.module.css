@@ -1,4 +1,5 @@
 .container {
+  --budget-columns: 1fr 176px 100px 100px 40px;
   border: 1px solid var(--border-color);
   border-radius: 8px;
   background: var(--bg-card);
@@ -39,7 +40,7 @@
 
 .header {
   display: grid;
-  grid-template-columns: 1fr 120px 100px 100px 40px;
+  grid-template-columns: var(--budget-columns);
   gap: 12px;
   padding: 8px 16px;
   border-bottom: 1px solid var(--border-color);
@@ -66,7 +67,7 @@
 
 .summaryRow {
   display: grid;
-  grid-template-columns: 1fr 120px 100px 100px 40px;
+  grid-template-columns: var(--budget-columns);
   gap: 12px;
   padding: 10px 16px;
   border-top: 2px solid var(--border-color);
@@ -89,7 +90,7 @@
 
 .groupHeader {
   display: grid;
-  grid-template-columns: 1fr 120px 100px 100px 40px;
+  grid-template-columns: var(--budget-columns);
   gap: 12px;
   padding: 8px 16px;
   background: var(--bg-sidebar);

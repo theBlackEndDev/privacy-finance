@@ -338,6 +338,34 @@ mod tests {
     }
 
     #[test]
+    fn delete_refuses_reconciled_transactions() {
+        use crate::commands::transactions::delete_transaction_inner;
+
+        let conn = setup();
+        let count = || -> i64 { conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0)).unwrap() };
+        let (from_id, to_id, _) = setup_transfer(&conn);
+        let plain = insert_txn(&conn, &seed_account(&conn), 1000, "expense");
+        let account: String = conn.query_row("SELECT account_id FROM transactions WHERE id = ?1", [&to_id], |r| r.get(0)).unwrap();
+        conn.execute(
+            "INSERT INTO reconciliations (id, account_id, statement_date, statement_balance, status, created_at)
+             VALUES ('r', ?1, '2000-01-01', 0, 'completed', '2000-01-01')", [&account]).unwrap();
+        conn.execute("INSERT INTO reconciliation_items VALUES ('r', ?1, 1), ('r', ?2, 1)", [&to_id, &plain]).unwrap();
+
+        // Only the incoming side is reconciled, but deleting either side would remove it.
+        let before = count();
+        for id in [&from_id, &to_id, &plain] {
+            let err = delete_transaction_inner(&conn, id).unwrap_err().to_string();
+            assert!(err.contains("completed reconciliation"), "{err}");
+        }
+        assert_eq!(count(), before);
+
+        conn.execute("UPDATE reconciliations SET status = 'cancelled'", []).unwrap();
+        delete_transaction_inner(&conn, &from_id).unwrap();
+        delete_transaction_inner(&conn, &plain).unwrap();
+        assert_eq!(count(), before - 3);
+    }
+
+    #[test]
     fn update_transfer_updates_both_legs() {
         use crate::commands::transactions::update_transaction_inner;
         use crate::models::transaction::UpdateTransactionInput;

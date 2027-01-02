@@ -49,6 +49,8 @@ pub struct ImportRowError {
 pub struct ImportResult {
     pub batch_id: String,
     pub imported: usize,
+    /// Rows that are a recurring bill's payment, so they weren't added twice.
+    pub matched: usize,
     pub duplicates: usize,
     pub errors: Vec<ImportRowError>,
 }

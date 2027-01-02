@@ -46,11 +46,18 @@ export function ImportResultStep({ result, onViewTransactions, onImportAnother }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }} data-testid="import-result-summary">
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${result.matched > 0 ? 4 : 3}, 1fr)`, gap: 12 }} data-testid="import-result-summary">
         <StatCard label="Imported" value={result.imported} color="var(--color-income)" />
+        {result.matched > 0 && <StatCard label="Matched to bills" value={result.matched} color="var(--color-income)" />}
         <StatCard label="Duplicates" value={result.duplicates} color="var(--text-muted)" />
         <StatCard label="Errors" value={result.errors.length} color={result.errors.length > 0 ? 'var(--color-expense)' : 'var(--text-muted)'} />
       </div>
+
+      {result.matched > 0 && (
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+          Payments matched to your recurring bills are only counted once.
+        </p>
+      )}
 
       {result.errors.length > 0 && (
         <div style={{ border: '1px solid var(--border-color)', borderRadius: 6, overflow: 'hidden' }}>
@@ -86,7 +93,7 @@ export function ImportResultStep({ result, onViewTransactions, onImportAnother }
       {undoFlow.pending && (
         <ConfirmDialog
           title="Undo Import"
-          message={`Remove the ${result.imported} transaction${result.imported !== 1 ? 's' : ''} added by this import? This cannot be undone.`}
+          message={`Remove the ${result.imported} transaction${result.imported !== 1 ? 's' : ''} added by this import?${result.matched > 0 ? ' The recurring bills it matched will stay.' : ''} This cannot be undone.`}
           confirmLabel="Remove Transactions"
           onConfirm={undoFlow.confirm}
           onCancel={undoFlow.cancel}

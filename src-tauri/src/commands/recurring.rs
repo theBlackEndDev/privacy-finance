@@ -1,3 +1,4 @@
+use rusqlite::OptionalExtension;
 use tauri::State;
 use uuid::Uuid;
 use chrono::{Datelike, NaiveDate};
@@ -322,8 +323,14 @@ pub fn generate_recurring_transactions(state: State<DbState>) -> AppResult<Gener
 #[tauri::command]
 pub fn auto_post_recurring(state: State<DbState>) -> AppResult<GenerateResult> {
     let conn = state.write_conn.lock().unwrap();
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-    generate_recurring_transactions_inner(&conn, &today, true)
+    let today = chrono::Local::now().date_naive();
+    // First, so bills the bank already has don't ask for confirmation.
+    let tx = conn.unchecked_transaction()?;
+    let linked = link_imported_bills(&tx, today)?;
+    tx.commit()?;
+    let mut result = generate_recurring_transactions_inner(&conn, &today.format("%Y-%m-%d").to_string(), true)?;
+    result.generated_count += linked;
+    Ok(result)
 }
 
 pub(crate) fn generate_recurring_transactions_inner(
@@ -354,103 +361,220 @@ pub(crate) fn generate_recurring_transactions_inner(
     // and the standard transaction() requires exclusive &mut which conflicts.
     // This is safe because write_conn is Mutex-protected — only one caller at a time.
     let tx = conn.unchecked_transaction()?;
-
     for item in &items {
-        // A broken item is skipped, next_date untouched, so it can't block the others.
-        let (Ok(mut cursor), Ok(start)) = (
-            NaiveDate::parse_from_str(&item.next_date, "%Y-%m-%d"),
-            NaiveDate::parse_from_str(&item.start_date, "%Y-%m-%d"),
-        ) else {
-            continue;
-        };
-        if item.kind == "transfer" && item.transfer_to_account_id.is_none() {
-            continue;
+        if let Some(generated) = advance_item(&tx, item, today_date, &now, false)? {
+            total_generated += generated;
+            items_processed += 1;
         }
-        let anchor_day = start.day();
-
-        while cursor <= today_date {
-            let end_ok = item.end_date.as_ref().map_or(true, |ed| {
-                NaiveDate::parse_from_str(ed, "%Y-%m-%d")
-                    .map_or(false, |end| cursor <= end)
-            });
-            if !end_ok { break; }
-
-            let tx_id = Uuid::new_v4().to_string();
-            let date_str = cursor.format("%Y-%m-%d").to_string();
-
-            if item.kind == "transfer" {
-                let to_account_id = item.transfer_to_account_id.as_deref();
-                let group_id = Uuid::new_v4().to_string();
-
-                // Outgoing leg (negative)
-                tx.execute(
-                    "INSERT INTO transactions
-                     (id, account_id, date, amount, kind, category_id, payee, description,
-                      is_cleared, transfer_group_id, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, 'transfer', NULL, ?5, ?6, 0, ?7, ?8, ?9)",
-                    rusqlite::params![
-                        tx_id, item.account_id, date_str, -item.amount.abs(),
-                        item.payee, item.description, group_id, now, now,
-                    ],
-                )?;
-
-                // Incoming leg (positive)
-                let tx_id2 = Uuid::new_v4().to_string();
-                tx.execute(
-                    "INSERT INTO transactions
-                     (id, account_id, date, amount, kind, category_id, payee, description,
-                      is_cleared, transfer_group_id, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, 'transfer', NULL, ?5, ?6, 0, ?7, ?8, ?9)",
-                    rusqlite::params![
-                        tx_id2, to_account_id, date_str, item.amount.abs(),
-                        item.payee, item.description, group_id, now, now,
-                    ],
-                )?;
-            } else {
-                tx.execute(
-                    "INSERT INTO transactions
-                     (id, account_id, date, amount, kind, category_id, payee, description,
-                      is_cleared, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?10)",
-                    rusqlite::params![
-                        tx_id, item.account_id, date_str, item.amount, item.kind,
-                        item.category_id, item.payee, item.description, now, now,
-                    ],
-                )?;
-            }
-
-            total_generated += 1;
-            cursor = calculate_next_date_from(cursor, &item.frequency, anchor_day);
-        }
-
-        // Advance next_date
-        let new_next = cursor.format("%Y-%m-%d").to_string();
-        tx.execute(
-            "UPDATE recurring_transactions SET next_date = ?1, updated_at = ?2 WHERE id = ?3",
-            rusqlite::params![new_next, now, item.id],
-        )?;
-
-        // Deactivate if past end_date
-        if let Some(ref ed) = item.end_date {
-            if let Ok(end) = NaiveDate::parse_from_str(ed, "%Y-%m-%d") {
-                if cursor > end {
-                    tx.execute(
-                        "UPDATE recurring_transactions SET is_active = 0, updated_at = ?1 WHERE id = ?2",
-                        rusqlite::params![now, item.id],
-                    )?;
-                }
-            }
-        }
-
-        items_processed += 1;
     }
-
     tx.commit()?;
 
     Ok(GenerateResult {
         generated_count: total_generated,
         items_processed,
     })
+}
+
+/// Record the item's occurrences up to `until` and move next_date past them.
+/// With `only_imported`, stop at the first one the bank import doesn't cover.
+/// Returns how many occurrences added a transaction, or None for a broken item,
+/// which is skipped with next_date untouched so it can't block the others.
+fn advance_item(
+    conn: &rusqlite::Connection,
+    item: &RecurringTransaction,
+    until: NaiveDate,
+    now: &str,
+    only_imported: bool,
+) -> AppResult<Option<i64>> {
+    let (Ok(next), Ok(start)) = (
+        NaiveDate::parse_from_str(&item.next_date, "%Y-%m-%d"),
+        NaiveDate::parse_from_str(&item.start_date, "%Y-%m-%d"),
+    ) else {
+        return Ok(None);
+    };
+    if item.kind == "transfer" && item.transfer_to_account_id.is_none() {
+        return Ok(None);
+    }
+
+    let mut cursor = next;
+    let mut generated = 0i64;
+    while cursor <= until {
+        let end_ok = item.end_date.as_ref().map_or(true, |ed| {
+            NaiveDate::parse_from_str(ed, "%Y-%m-%d")
+                .map_or(false, |end| cursor <= end)
+        });
+        if !end_ok { break; }
+
+        let date = cursor.format("%Y-%m-%d").to_string();
+        match record_occurrence(conn, item, &date, now, only_imported)? {
+            None => break,
+            Some(added) => generated += added as i64,
+        }
+        cursor = calculate_next_date_from(cursor, &item.frequency, start.day());
+    }
+    if cursor == next {
+        return Ok(Some(0));
+    }
+
+    conn.execute(
+        "UPDATE recurring_transactions SET next_date = ?1, updated_at = ?2 WHERE id = ?3",
+        rusqlite::params![cursor.format("%Y-%m-%d").to_string(), now, item.id],
+    )?;
+
+    // Deactivate if past end_date
+    if let Some(ref ed) = item.end_date {
+        if let Ok(end) = NaiveDate::parse_from_str(ed, "%Y-%m-%d") {
+            if cursor > end {
+                conn.execute(
+                    "UPDATE recurring_transactions SET is_active = 0, updated_at = ?1 WHERE id = ?2",
+                    rusqlite::params![now, item.id],
+                )?;
+            }
+        }
+    }
+    Ok(Some(generated))
+}
+
+// ── Matching bills with bank imports ──────────────────────────────────────────
+//
+// A bill and the bank's row for it are the same payment when the account and the
+// exact amount agree and the dates are close. Whichever comes second joins the first.
+
+/// The widest match window in days.
+const MAX_MATCH_DAYS: u64 = 5;
+
+/// SQL for the match window in days. Always under half the time between two
+/// occurrences, so a payment can't match the wrong one.
+fn match_days_sql(frequency: &str) -> String {
+    format!("CASE {frequency} WHEN 'daily' THEN 0 WHEN 'weekly' THEN 3 ELSE {MAX_MATCH_DAYS} END")
+}
+
+/// Money in is positive, money out is negative. Transfers are stored that way already.
+const SIGNED_AMOUNT: &str = "CASE t.kind WHEN 'expense' THEN -ABS(t.amount) ELSE t.amount END";
+
+/// Record one occurrence: use the imported bank row when there is one, add a
+/// transaction otherwise. A transfer has two sides, and either can be imported.
+/// Returns whether anything was added, or None if nothing was done because
+/// `only_imported` is set and the bank has no row for it.
+fn record_occurrence(
+    conn: &rusqlite::Connection,
+    item: &RecurringTransaction,
+    date: &str,
+    now: &str,
+    only_imported: bool,
+) -> AppResult<Option<bool>> {
+    let amount = item.amount.abs();
+    let is_transfer = item.kind == "transfer";
+    let sides: Vec<(&str, i64)> = match (&item.transfer_to_account_id, item.kind.as_str()) {
+        (Some(to), "transfer") => vec![(&item.account_id, -amount), (to, amount)],
+        (_, "income") => vec![(&item.account_id, amount)],
+        _ => vec![(&item.account_id, -amount)],
+    };
+
+    let find_imported = format!(
+        "SELECT t.id FROM transactions t
+         WHERE t.account_id = ?1 AND {SIGNED_AMOUNT} = ?2
+           AND t.import_row_hash IS NOT NULL AND t.recurring_id IS NULL
+           AND t.kind != 'transfer' AND (t.is_split = 0 OR NOT ?5)
+           AND t.date BETWEEN date(?3, '-{MAX_MATCH_DAYS} days') AND date(?3, '+{MAX_MATCH_DAYS} days')
+           AND ABS(julianday(t.date) - julianday(?3)) <= {}
+         ORDER BY ABS(julianday(t.date) - julianday(?3)), t.id LIMIT 1",
+        match_days_sql("?4"),
+    );
+    let mut imported: Vec<Option<String>> = Vec::new();
+    for (account_id, signed) in &sides {
+        imported.push(conn.query_row(
+            &find_imported,
+            rusqlite::params![account_id, signed, date, item.frequency, is_transfer],
+            |r| r.get(0),
+        ).optional()?);
+    }
+    if only_imported && imported.iter().all(Option::is_none) {
+        return Ok(None);
+    }
+
+    let group_id = is_transfer.then(|| Uuid::new_v4().to_string());
+    let category_id = item.category_id.as_ref().filter(|_| !is_transfer);
+    let mut added = false;
+    for ((account_id, signed), imported_id) in sides.into_iter().zip(imported) {
+        let stored = if is_transfer { signed } else { amount };
+        if let Some(id) = imported_id {
+            // A split transaction keeps its categories on the splits.
+            conn.execute(
+                "UPDATE transactions SET kind = ?1, amount = ?2, transfer_group_id = ?3, recurring_id = ?4,
+                     category_id = CASE WHEN ?1 = 'transfer' OR is_split = 1 THEN NULL
+                                        ELSE COALESCE(category_id, ?5) END,
+                     updated_at = ?6
+                 WHERE id = ?7",
+                rusqlite::params![item.kind, stored, group_id, item.id, category_id, now, id],
+            )?;
+        } else {
+            conn.execute(
+                "INSERT INTO transactions
+                 (id, account_id, date, amount, kind, category_id, payee, description,
+                  is_cleared, transfer_group_id, recurring_id, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?10, ?11, ?11)",
+                rusqlite::params![
+                    Uuid::new_v4().to_string(), account_id, date, stored, item.kind, category_id,
+                    item.payee, item.description, group_id, item.id, now,
+                ],
+            )?;
+            added = true;
+        }
+    }
+    Ok(Some(added))
+}
+
+/// Mark bills as paid when the bank import already has the payment, including
+/// ones paid a few days early. Returns how many added the other side of a transfer.
+pub(crate) fn link_imported_bills(conn: &rusqlite::Connection, today: NaiveDate) -> AppResult<i64> {
+    let until = today + chrono::Days::new(MAX_MATCH_DAYS);
+    let items = conn.prepare(&format!(
+        "SELECT {SELECT_COLS} FROM recurring_transactions
+         WHERE is_active = 1 AND next_date <= ?1
+         AND (end_date IS NULL OR end_date >= next_date)
+         ORDER BY next_date ASC"
+    ))?
+        .query_map([until.format("%Y-%m-%d").to_string()], |row| row_to_recurring(row))?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let now = now_utc();
+    let mut added = 0;
+    for item in &items {
+        added += advance_item(conn, item, until, &now, true)?.unwrap_or(0);
+    }
+    Ok(added)
+}
+
+/// Give an imported bank row to the bill already recorded for it. The bank's date
+/// wins, so reconciling against a statement works, unless the bill is already
+/// cleared and may be part of a reconciliation. Returns false if no bill matches.
+pub(crate) fn claim_recorded_bill(
+    conn: &rusqlite::Connection,
+    account_id: &str,
+    date: &str,
+    signed_amount: i64,
+    batch_id: &str,
+    row_hash: &str,
+    now: &str,
+) -> AppResult<bool> {
+    let claimed = conn.execute(
+        &format!(
+            "UPDATE transactions
+             SET date = CASE WHEN is_cleared = 1 THEN date ELSE ?2 END, is_cleared = 1, import_batch_id = ?4, import_row_hash = ?5, updated_at = ?6
+             WHERE id = (
+                 SELECT t.id FROM transactions t
+                 LEFT JOIN recurring_transactions r ON r.id = t.recurring_id
+                 WHERE t.account_id = ?1 AND {SIGNED_AMOUNT} = ?3
+                   AND t.recurring_id IS NOT NULL AND t.import_row_hash IS NULL
+                   AND t.date BETWEEN date(?2, '-{MAX_MATCH_DAYS} days') AND date(?2, '+{MAX_MATCH_DAYS} days')
+                   AND ABS(julianday(t.date) - julianday(?2)) <= {}
+                 ORDER BY ABS(julianday(t.date) - julianday(?2)), t.id LIMIT 1)",
+            match_days_sql("r.frequency"),
+        ),
+        rusqlite::params![account_id, date, signed_amount, batch_id, row_hash, now],
+    )?;
+    Ok(claimed > 0)
 }
 
 fn validate_amount(amount: i64) -> AppResult<()> {

@@ -598,6 +598,190 @@ mod tests {
         rollback_import_inner(&conn, "no-such-batch").unwrap();
     }
 
+    // ── Recurring bills and bank imports ─────────────────────────────────────
+
+    fn bills_conn() -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrations::run_migrations(&conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, type, currency_code, opening_balance, sort_order, created_at, updated_at)
+             VALUES ('bank', 'Bank', 'checking', 'USD', 0, 0, '', ''), ('card', 'Card', 'credit_card', 'USD', 0, 1, '', '');",
+        ).unwrap();
+        conn
+    }
+
+    fn add_bill(conn: &rusqlite::Connection, kind: &str, amount: i64, frequency: &str, start: &str) {
+        crate::commands::recurring::create_recurring_inner(conn, serde_json::from_value(serde_json::json!({
+            "accountId": "bank", "payee": "My bill", "amount": amount, "kind": kind, "frequency": frequency,
+            "startDate": start, "transferToAccountId": (kind == "transfer").then_some("card"),
+        })).unwrap()).unwrap();
+    }
+
+    fn generate(conn: &rusqlite::Connection, today: &str) -> i64 {
+        crate::commands::recurring::generate_recurring_transactions_inner(conn, today, false).unwrap().generated_count
+    }
+
+    /// Import "date,payee,amount" rows. Returns (imported, matched, duplicates) and the batch id.
+    fn import_rows(conn: &rusqlite::Connection, account: &str, rows: &str) -> ((usize, usize, usize), String) {
+        let f = write_temp_csv(format!("date,payee,amount\n{rows}\n").as_bytes());
+        let map = |c: &str| ColumnMapping { csv_column: c.into(), field: c.into() };
+        let r = crate::commands::import::import_csv_inner(conn, crate::models::import::ImportInput {
+            file_path: f.path().to_str().unwrap().into(),
+            account_id: account.into(),
+            mappings: vec![map("date"), map("payee"), map("amount")],
+            date_format: "%Y-%m-%d".into(),
+            amount_format: "single".into(),
+            profile_id: None,
+        }).unwrap();
+        assert!(r.errors.is_empty());
+        ((r.imported, r.matched, r.duplicates), r.batch_id)
+    }
+
+    /// "account date payee kind amount cleared" for every transaction.
+    fn ledger(conn: &rusqlite::Connection) -> Vec<String> {
+        conn.prepare(
+            "SELECT account_id || ' ' || date || ' ' || payee || ' ' || kind || ' ' || amount || ' ' || is_cleared
+             FROM transactions ORDER BY date, account_id, payee").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+    }
+
+    fn next_bill_date(conn: &rusqlite::Connection) -> String {
+        conn.query_row("SELECT next_date FROM recurring_transactions", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn imported_row_joins_the_bill_already_recorded() {
+        let conn = bills_conn();
+        add_bill(&conn, "expense", 1599, "monthly", "2026-01-10");
+        assert_eq!(generate(&conn, "2026-01-15"), 1);
+
+        let rows = "2026-01-12,STREAMCO 866,-15.99\n2026-01-12,Cafe,-4.00";
+        let (counts, batch) = import_rows(&conn, "bank", rows);
+        assert_eq!(counts, (1, 1, 0));
+        let bill = "bank 2026-01-12 My bill expense 1599 1";
+        assert_eq!(ledger(&conn), ["bank 2026-01-12 Cafe expense 400 1", bill]);
+        assert_eq!(import_rows(&conn, "bank", rows).0, (0, 0, 2));
+
+        // Undo removes what the file added and keeps the bill.
+        crate::commands::import::rollback_import_inner(&conn, &batch).unwrap();
+        assert_eq!(ledger(&conn), ["bank 2026-01-12 My bill expense 1599 0"]);
+        assert_eq!(import_rows(&conn, "bank", rows).0, (1, 1, 0));
+        assert_eq!(ledger(&conn).len(), 2);
+    }
+
+    #[test]
+    fn bill_uses_the_row_already_imported() {
+        let conn = bills_conn();
+        add_bill(&conn, "expense", 1599, "monthly", "2026-01-10");
+        let category: String = conn.query_row("SELECT id FROM categories LIMIT 1", [], |r| r.get(0)).unwrap();
+        conn.execute("UPDATE recurring_transactions SET category_id = ?1", [&category]).unwrap();
+
+        assert_eq!(import_rows(&conn, "bank", "2026-01-08,STREAMCO,-15.99").0, (0, 1, 0));
+        assert_eq!(next_bill_date(&conn), "2026-02-10");
+        assert_eq!(generate(&conn, "2026-01-15"), 0);
+        assert_eq!(ledger(&conn), ["bank 2026-01-08 STREAMCO expense 1599 1"]);
+        let saved: String = conn.query_row("SELECT category_id FROM transactions", [], |r| r.get(0)).unwrap();
+        assert_eq!(saved, category);
+        assert_eq!(generate(&conn, "2026-02-10"), 1);
+    }
+
+    #[test]
+    fn different_payments_are_not_matched_to_a_bill() {
+        for (account, row) in [
+            ("bank", "2026-01-10,Other amount,-16.00"),
+            ("bank", "2026-01-10,Refund,15.99"),
+            ("bank", "2026-01-16,Too late,-15.99"),
+            ("card", "2026-01-10,Other account,-15.99"),
+        ] {
+            // Bill first, then the import, and the other way around.
+            for bill_first in [true, false] {
+                let conn = bills_conn();
+                add_bill(&conn, "expense", 1599, "monthly", "2026-01-10");
+                if bill_first { generate(&conn, "2026-01-15"); }
+                assert_eq!(import_rows(&conn, account, row).0, (1, 0, 0), "{row}");
+                if !bill_first { assert_eq!(generate(&conn, "2026-01-15"), 1, "{row}"); }
+                assert_eq!(ledger(&conn).len(), 2, "{row}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_bill_takes_only_one_of_two_equal_rows() {
+        for bill_first in [true, false] {
+            let conn = bills_conn();
+            add_bill(&conn, "expense", 1599, "monthly", "2026-01-10");
+            if bill_first { generate(&conn, "2026-01-15"); }
+            let (counts, _) = import_rows(&conn, "bank", "2026-01-10,A,-15.99\n2026-01-10,B,-15.99");
+            assert_eq!(counts, (1, 1, 0));
+            assert_eq!(generate(&conn, "2026-01-15"), 0);
+            assert_eq!(ledger(&conn).len(), 2);
+        }
+    }
+
+    #[test]
+    fn weekly_bills_each_take_their_own_row() {
+        for bill_first in [true, false] {
+            let conn = bills_conn();
+            add_bill(&conn, "expense", 1000, "weekly", "2026-01-01");
+            if bill_first { assert_eq!(generate(&conn, "2026-01-20"), 3); }
+            let rows = "2026-01-03,G,-10.00\n2026-01-10,G,-10.00\n2026-01-17,G,-10.00";
+            assert_eq!(import_rows(&conn, "bank", rows).0, (0, 3, 0));
+            assert_eq!(next_bill_date(&conn), "2026-01-22");
+            assert_eq!(ledger(&conn).len(), 3);
+        }
+    }
+
+    #[test]
+    fn card_payment_is_one_transfer_whichever_file_comes_first() {
+        let (bank, card) = ("2026-01-11,CARD PMT,-200.00", "2026-01-12,THANK YOU,200.00");
+        for order in [["bill", "bank", "card"], ["bank", "bill", "card"], ["card", "bank", "bill"]] {
+            let conn = bills_conn();
+            add_bill(&conn, "transfer", 20000, "monthly", "2026-01-10");
+            for step in order {
+                match step {
+                    "bill" => { generate(&conn, "2026-01-15"); }
+                    "bank" => assert_eq!(import_rows(&conn, "bank", bank).0, (0, 1, 0), "{order:?}"),
+                    _ => assert_eq!(import_rows(&conn, "card", card).0, (0, 1, 0), "{order:?}"),
+                }
+            }
+            let rows: Vec<(String, i64, i64)> = conn.prepare(
+                "SELECT account_id, amount, is_cleared FROM transactions WHERE kind = 'transfer' ORDER BY account_id").unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().collect::<Result<_, _>>().unwrap();
+            assert_eq!(rows, [("bank".into(), -20000, 1), ("card".into(), 20000, 1)], "{order:?}");
+            assert_eq!(ledger(&conn).len(), 2, "{order:?}");
+            let groups: i64 = conn.query_row("SELECT COUNT(DISTINCT transfer_group_id) FROM transactions", [], |r| r.get(0)).unwrap();
+            assert_eq!(groups, 1);
+        }
+    }
+
+    #[test]
+    fn matching_a_cleared_bill_keeps_its_date() {
+        let conn = bills_conn();
+        add_bill(&conn, "expense", 1599, "monthly", "2026-01-30");
+        generate(&conn, "2026-01-30");
+        conn.execute("UPDATE transactions SET is_cleared = 1", []).unwrap();
+        assert_eq!(import_rows(&conn, "bank", "2026-02-02,STREAMCO,-15.99").0, (0, 1, 0));
+        assert_eq!(ledger(&conn), ["bank 2026-01-30 My bill expense 1599 1"]);
+    }
+
+    #[test]
+    fn bills_recorded_before_the_upgrade_are_matched_too() {
+        let conn = bills_conn();
+        add_bill(&conn, "expense", 1599, "monthly", "2026-01-10");
+        add_bill(&conn, "transfer", 20000, "monthly", "2026-01-10");
+        generate(&conn, "2026-01-15");
+        conn.execute("INSERT INTO transactions (id, account_id, date, amount, kind, payee, created_at, updated_at)
+                      VALUES ('x', 'bank', '2026-01-10', 500, 'expense', 'Lunch', '', '')", []).unwrap();
+        conn.execute_batch("ALTER TABLE transactions DROP COLUMN recurring_id").unwrap();
+        crate::db::migrations::run_migrations(&conn).unwrap();
+
+        let linked: i64 = conn.query_row("SELECT COUNT(recurring_id) FROM transactions", [], |r| r.get(0)).unwrap();
+        assert_eq!(linked, 3);
+        assert_eq!(import_rows(&conn, "bank", "2026-01-11,S,-15.99\n2026-01-11,P,-200.00").0, (0, 2, 0));
+        assert_eq!(import_rows(&conn, "card", "2026-01-11,P,200.00").0, (0, 1, 0));
+        assert_eq!(ledger(&conn).len(), 4);
+    }
+
     #[test]
     fn preview_and_import_reject_path_traversal() {
         use crate::commands::import::import_csv_inner;
