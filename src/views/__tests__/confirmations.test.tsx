@@ -57,7 +57,7 @@ const cases = [
   },
   {
     what: 'undoing an import',
-    ui: <ImportResultStep result={{ batchId: 'b1', imported: 6, duplicates: 0, errors: [] }}
+    ui: <ImportResultStep result={{ batchId: 'b1', imported: 6, matched: 0, duplicates: 0, errors: [] }}
       onViewTransactions={() => {}} onImportAnother={() => {}} />,
     trigger: 'Undo Import',
     confirm: 'Remove Transactions',

@@ -22,10 +22,10 @@ mkdirSync(IMAGES, { recursive: true });
 const SAVED = mkdtempSync(join(tmpdir(), 'pf-docs-'));
 
 try {
-  /** Saves a picture. `ring` outlines what to click. `crop` limits it to one element. */
-  async function shot(name, { ring, crop } = {}) {
+  /** Saves a picture. `ring` outlines what to click. `crop` limits it to one element. `editing` leaves the focus in the field. */
+  async function shot(name, { ring, crop, editing = false } = {}) {
     await run(`for (let i = 0; i < 50 && document.querySelector('[data-testid=toast]'); i++) await new Promise((r) => setTimeout(r, 100));`);
-    const box = await run(`document.activeElement?.blur();
+    const box = await run(`if (!args[2]) document.activeElement?.blur();
       const area = args[1] && await need(args[1]);
       if (area) area.scrollIntoView({ block: 'center' });
       if (args[0]) {
@@ -40,7 +40,7 @@ try {
       const b = area?.getBoundingClientRect(), pad = 16;
       const x = b ? Math.max(0, b.left - pad) : 0, y = b ? Math.max(0, b.top - pad) : 0;
       return { x, y, w: (b ? Math.min(innerWidth, b.right + pad) : innerWidth) - x,
-        h: (b ? Math.min(innerHeight, b.bottom + pad) : Math.min(innerHeight, document.querySelector('[data-testid=sidebar]')?.getBoundingClientRect().bottom ?? innerHeight)) - y, scale: devicePixelRatio };`, ring ?? null, crop ?? null);
+        h: (b ? Math.min(innerHeight, b.bottom + pad) : Math.min(innerHeight, document.querySelector('[data-testid=sidebar]')?.getBoundingClientRect().bottom ?? innerHeight)) - y, scale: devicePixelRatio };`, ring ?? null, crop ?? null, editing);
     await sleep(400);
     const file = join(IMAGES, `${name}.png`);
     writeFileSync(file, await screenshot());
@@ -374,6 +374,14 @@ try {
   await includes('[data-testid=main-content]', '$960.00');
   await click('text=▼Lifestyle'); // folded up, so the Totals line fits
   await shot('budgets-amounts', { ring: budgeted('Food') });
+
+  await click('[aria-label="Add to Food budget"]');
+  await run(`const field = await need(args[0]);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, field.value + '50');
+    field.dispatchEvent(new Event('input', { bubbles: true }));`, budgeted('Food'));
+  await includes(row('Food'), '= $450.00');
+  await shot('budgets-add', { ring: '[aria-label="Add to Food budget"]', editing: true });
+  await run(`(await need(args[0])).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));`, budgeted('Food'));
 
   await click('[aria-label="Food details"]');
   await fill('[aria-label="Monthly target for Food"]', '350');

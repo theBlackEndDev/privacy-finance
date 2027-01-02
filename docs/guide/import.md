@@ -53,6 +53,7 @@ Click **Import →**.
 
 - **Imported** is how many new things were added.
 - **Duplicates** were already in the app, so they were skipped. Importing the same file twice won't count anything twice.
+- **Matched to bills** shows up when a row is a [recurring bill](budgets.md) you set up. It's counted once, not twice.
 - **Errors** are rows the app couldn't read.
 
 Click **View Transactions** to see your list. Red is money you spent. Green is money you got.
@@ -68,6 +69,7 @@ In our example, we started with $2,000.00. After the file, we have **$3,348.80**
 ## Something went wrong?
 
 **Undo it.** On the results page, click **Undo Import**, then **Remove Transactions**. Everything from that file goes away, and you can try again.
+Recurring bills it matched stay.
 You can only do this before you leave the results page, so look at the numbers first.
 
 **Every row is an error.** The date format is probably wrong. Go through the steps again and pick the one that looks like

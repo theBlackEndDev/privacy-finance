@@ -30,6 +30,25 @@ describe('Budgets', () => {
     expect(savedValue).toContain('500');
   });
 
+  it('keeps adding to a budget with the + button', async () => {
+    const budgetInput = await $(sel.budgetAmountInput);
+    const before = parseFloat(await budgetInput.getValue());
+    await clickButton('button[aria-label^="Add to"]');
+    await browser.keys(['5', '0', 'Enter']);
+    await browser.waitUntil(async () => (await budgetInput.getValue()) === (before + 50).toFixed(2), {
+      timeout: 5000,
+      timeoutMsg: 'the first amount was not added',
+    });
+    // The + button has the focus again. A simulated Enter doesn't press a button, so click it.
+    expect(await browser.execute(() => document.activeElement?.getAttribute('aria-label') ?? '')).toMatch(/^Add to /);
+    await clickButton('button[aria-label^="Add to"]');
+    await browser.keys(['2', '5', 'Enter']);
+    await browser.waitUntil(async () => (await budgetInput.getValue()) === (before + 75).toFixed(2), {
+      timeout: 5000,
+      timeoutMsg: 'the second amount was not added',
+    });
+  });
+
   it('copies budget from previous month', async () => {
     // Navigate to the next month so it starts empty
     await clickButton(sel.budgetNextMonth);

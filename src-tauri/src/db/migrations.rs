@@ -53,6 +53,37 @@ pub fn run_migrations(conn: &Connection) -> AppResult<()> {
     fix_transfer_signs(conn)?;
     add_rollover_amount_column(conn)?;
     add_debt_tables(conn)?;
+    add_recurring_id_column(conn)?;
+    Ok(())
+}
+
+/// Idempotent: link transactions to the recurring bill that made them, so a bank
+/// import can recognize them. No foreign key: the link must outlive the bill, or
+/// undoing an import would delete the payment. Older rows are linked when the
+/// account, kind, amount and payee are still the same as the bill's.
+fn add_recurring_id_column(conn: &Connection) -> AppResult<()> {
+    let has_column: bool = conn
+        .prepare("PRAGMA table_info(transactions)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .any(|name| name.as_deref() == Ok("recurring_id"));
+    if !has_column {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch("
+            ALTER TABLE transactions ADD COLUMN recurring_id TEXT;
+            UPDATE transactions SET recurring_id = (
+                SELECT r.id FROM recurring_transactions r
+                WHERE r.kind = transactions.kind
+                  AND r.payee = transactions.payee
+                  AND ABS(r.amount) = ABS(transactions.amount)
+                  AND transactions.date >= r.start_date
+                  AND transactions.account_id = CASE
+                      WHEN r.kind = 'transfer' AND transactions.amount > 0 THEN r.transfer_to_account_id
+                      ELSE r.account_id END
+                LIMIT 1)
+            WHERE import_row_hash IS NULL;
+        ")?;
+        tx.commit()?;
+    }
     Ok(())
 }
 

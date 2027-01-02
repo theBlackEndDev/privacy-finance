@@ -78,7 +78,7 @@ export function BudgetsPage() {
     newValue: number | boolean | null,
     payload: UpdateBudgetItemInput,
     errMsg: string,
-  ) {
+  ): Promise<boolean> {
     const row = items.find(i => i.itemId === itemId);
     try {
       await budgetApi.updateItem(itemId, payload);
@@ -88,13 +88,15 @@ export function BudgetsPage() {
         history.push({ itemId, categoryName: row.categoryName, field, oldValue, newValue });
       }
       await loadBudget(year, month);
+      return true;
     } catch (err) {
       toast(`${errMsg}: ${err}`, 'error');
+      return false;
     }
   }
 
   function handleUpdateBudgeted(itemId: string, cents: number) {
-    handleUndoableUpdate(itemId, 'budgeted', cents, { budgeted: cents }, 'Failed to update');
+    return handleUndoableUpdate(itemId, 'budgeted', cents, { budgeted: cents }, 'Failed to update');
   }
 
   function handleToggleRollover(itemId: string, rollover: boolean) {

@@ -42,9 +42,10 @@ transactions.
 **If Auto-post is ticked,** the app writes the bill down when you open it, **without asking**. If you were away for
 three months, it adds all three.
 
-> **Don't count a bill twice.** If you also [import](import.md) your bank's file, the same bill comes in from the bank.
-> The app won't notice that the two are the same. If you import, leave **Auto-post** off and click **Dismiss**. If a bill
-> does show up twice, delete one.
+> **Do you also [import](import.md) your bank's file?** Then the same bill comes in from the bank. The app counts it once
+> when the account and the amount are exactly the same and the dates are 5 days apart or less (3 days for weekly bills,
+> and the same day for daily ones). If the amount changes every month, like a power bill, the app can't tell. Delete one
+> if it shows up twice.
 
 To stop a bill for a while, click ⏸ next to it. To change it, click ✎.
 
@@ -56,7 +57,15 @@ To stop a bill for a while, click ⏸ next to it. To change it, click ✎.
 
 ![January's budget with 400.00 typed for Food](images/budgets-amounts.png)
 
-The list is split into [groups](categories.md#put-categories-in-groups). In the picture, we clicked **Lifestyle** to fold
+**Want to add a little more?** You don't have to do the math. Click **+** next to the box, type how much to add, and
+press Enter. Click **−** to take some away. The app shows the new amount before you save it.
+
+![Adding 50 to Food, with the new amount of $450.00 shown under the box](images/budgets-add.png)
+
+You can also type it yourself: **+50** adds 50, **-20** takes 20 away, and **400+50+25** adds them all up. Changed your
+mind? Press Esc.
+
+The list is split into [groups](categories.md#put-categories-in-groups). In the pictures, we clicked **Lifestyle** to fold
 that group up. Click it again to open it.
 
 ## Read it
