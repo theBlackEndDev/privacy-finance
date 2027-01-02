@@ -108,6 +108,18 @@ fn load_summary(
     })
 }
 
+/// SQL that is true when transaction `t` counts in a completed reconciliation.
+/// Transactions cleared beforehand, like imported ones, are in its balance
+/// without being listed in reconciliation_items. Check both.
+pub(crate) const IS_RECONCILED: &str = "EXISTS (
+    SELECT 1 FROM reconciliations r
+    WHERE r.status = 'completed' AND (
+        EXISTS (SELECT 1 FROM reconciliation_items ri
+                WHERE ri.reconciliation_id = r.id AND ri.transaction_id = t.id
+                  AND ri.is_reconciled = 1)
+        OR (t.is_cleared = 1 AND t.account_id = r.account_id
+            AND t.date <= r.statement_date AND t.created_at <= r.created_at)))";
+
 #[tauri::command]
 pub fn start_reconciliation(
     db: State<DbState>,

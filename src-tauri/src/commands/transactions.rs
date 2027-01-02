@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use tauri::State;
 use uuid::Uuid;
+use crate::commands::reconciliation::IS_RECONCILED;
 use crate::db::DbState;
 use crate::error::{AppError, AppResult};
 use crate::helpers::timestamps::now_utc;
@@ -219,7 +220,24 @@ pub(crate) fn delete_transaction_inner(conn: &rusqlite::Connection, id: &str) ->
         )
         .map_err(|_| AppError::NotFound(format!("transaction {id}")))?;
 
-    match group_id.filter(|_| kind == "transfer") {
+    let group_id = group_id.filter(|_| kind == "transfer");
+
+    // Deleting a transfer deletes both sides, so either side can block it.
+    let reconciled: bool = tx.query_row(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM transactions t
+             WHERE (t.id = ?1 OR t.transfer_group_id = ?2) AND {IS_RECONCILED})"
+        ),
+        rusqlite::params![id, group_id],
+        |r| r.get(0),
+    )?;
+    if reconciled {
+        return Err(AppError::Validation(
+            "Cannot delete this transaction: it is part of a completed reconciliation. Nothing was deleted.".into(),
+        ));
+    }
+
+    match group_id {
         Some(g) => tx.execute("DELETE FROM transactions WHERE transfer_group_id = ?1", [&g])?,
         None => tx.execute("DELETE FROM transactions WHERE id = ?1", [id])?,
     };

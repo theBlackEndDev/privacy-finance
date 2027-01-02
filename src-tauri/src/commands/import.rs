@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use tauri::State;
 use uuid::Uuid;
 
+use crate::commands::reconciliation::IS_RECONCILED;
 use crate::commands::recurring::{claim_recorded_bill, link_imported_bills};
 use crate::db::DbState;
 use crate::error::{AppError, AppResult};
@@ -573,18 +574,8 @@ pub fn rollback_import(batch_id: String, state: State<'_, DbState>) -> AppResult
 
 pub(crate) fn rollback_import_inner(conn: &rusqlite::Connection, batch_id: &str) -> AppResult<()> {
     let tx = conn.unchecked_transaction()?;
-    // Imported rows are born cleared, so a reconciliation counts them in its balance
-    // without listing them in reconciliation_items. Check both.
     let reconciled: bool = tx.query_row(
-        "SELECT EXISTS (
-             SELECT 1 FROM transactions t
-             JOIN reconciliations r ON r.status = 'completed'
-             WHERE t.import_batch_id = ?1 AND (
-                 EXISTS (SELECT 1 FROM reconciliation_items ri
-                         WHERE ri.reconciliation_id = r.id AND ri.transaction_id = t.id
-                           AND ri.is_reconciled = 1)
-                 OR (t.is_cleared = 1 AND t.account_id = r.account_id
-                     AND t.date <= r.statement_date AND t.created_at <= r.created_at)))",
+        &format!("SELECT EXISTS (SELECT 1 FROM transactions t WHERE t.import_batch_id = ?1 AND {IS_RECONCILED})"),
         [batch_id],
         |row| row.get(0),
     )?;
